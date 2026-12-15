@@ -1,8 +1,9 @@
 // Sample USGS 3DEP bare-earth elevation and Alameda County QL0 lidar (2021)
 // into compact files the explorer can load. Public data, no API key.
-//   node tools/build-usgs.mjs
+//   node tools/build-usgs.mjs          (reuses existing data/cal-elev.js if present)
+//   node tools/build-usgs.mjs --dem    (also re-fetches 3DEP bare-earth DEM)
 import { createRequire } from 'module';
-import { writeFileSync, readFileSync } from 'fs';
+import { writeFileSync, readFileSync, existsSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 
@@ -15,7 +16,6 @@ const EX_LAT0 = 37.871745, EX_LON0 = -122.25796;
 const EX_MLAT = 111320, EX_MLON = 111320 * Math.cos(EX_LAT0 * Math.PI / 180);
 const R = 6378137;
 
-// Terrain grid (meters, world x east, z south) and the tighter lidar window over campus.
 const X0 = -1000, Z0 = -1000, X1 = 2000, Z1 = 900, CELL = 4;
 const LX0 = -860, LZ0 = -720, LX1 = 980, LZ1 = 680, LCELL = 2;
 const EPT = 'https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_AlamedaCo_3_2021';
@@ -53,6 +53,16 @@ function pip(ring, x, z) {
     if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) c = !c;
   }
   return c;
+}
+function distToPolyEdge(ring, x, z) {
+  let best = Infinity;
+  for (let i = 0; i < ring.length; i++) {
+    const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length];
+    const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
+    best = Math.min(best, Math.hypot(x - (ax + dx * t), z - (az + dz * t)));
+  }
+  return best;
 }
 function nodeBox(key) {
   const [d, x, y, z] = key.split('-').map(Number);
@@ -99,12 +109,11 @@ function sampleBilinear(raster, w, h, col, row) {
 }
 
 async function fetchDem() {
-  const [latS, lonW] = worldToLL(X0, Z1); // south-west (z max is south)
+  const [latS, lonW] = worldToLL(X0, Z1);
   const [latN, lonE] = worldToLL(X1, Z0);
-  const west = lonW, east = lonE, south = latS, north = latN;
   const pw = Math.round((X1 - X0) / 3), ph = Math.round((Z1 - Z0) / 3);
   const url = 'https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage'
-    + `?bbox=${west},${south},${east},${north}&bboxSR=4326&imageSR=4326&size=${pw},${ph}`
+    + `?bbox=${lonW},${latS},${lonE},${latN}&bboxSR=4326&imageSR=4326&size=${pw},${ph}`
     + '&format=tiff&pixelType=F32&interpolation=RSP_BilinearInterpolation&f=image';
   process.stdout.write(`DEM ${pw}x${ph} … `);
   const buf = await getBuf(url);
@@ -113,7 +122,7 @@ async function fetchDem() {
   }
   const tiff = await fromArrayBuffer(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
   const img = await tiff.getImage();
-  const raster = (await img.readRasters({ interleave: true }));
+  const raster = await img.readRasters({ interleave: true });
   const iw = img.getWidth(), ih = img.getHeight();
   const [bw, bs, be, bn] = img.getBoundingBox();
   const H = new Uint16Array(cols * rows);
@@ -132,6 +141,18 @@ async function fetchDem() {
     }
   }
   console.log(`elev ${lo.toFixed(1)}–${hi.toFixed(1)} m, ${cols}x${rows}`);
+  return H;
+}
+
+function loadExistingDem() {
+  const p = join(ROOT, 'data/cal-elev.js');
+  if (!existsSync(p)) return null;
+  const src = readFileSync(p, 'utf8');
+  const m = src.match(/CAL_ELEV\.b64\s*=\s*"([^"]+)"/);
+  if (!m) return null;
+  const buf = Buffer.from(m[1], 'base64');
+  const H = new Uint16Array(buf.buffer, buf.byteOffset, buf.byteLength / 2);
+  console.log('Reusing existing DEM from data/cal-elev.js');
   return H;
 }
 
@@ -178,11 +199,10 @@ async function lidarFiles() {
 }
 
 function classOffset(fmt) {
-  if (fmt >= 6) return 16;
-  return 15;
+  return fmt >= 6 ? 16 : 15;
 }
 
-async function decodeFile(Laz, u8, surf, stats) {
+async function decodeFile(Laz, u8, surfMax, stats) {
   const ptr = Laz._malloc(u8.length);
   Laz.HEAPU8.set(u8, ptr);
   const las = new Laz.LASZip();
@@ -196,8 +216,6 @@ async function decodeFile(Laz, u8, surf, stats) {
     const pptr = Laz._malloc(len);
     for (let i = 0; i < count; i++) {
       las.getPoint(pptr);
-      // This EPT keeps ground as class 2 and everything else (roofs, canopy) as class 1.
-      // Class 7 / 18 are noise. Low 5 bits are the ASPRS class.
       const cls = Laz.HEAPU8[pptr + coff] & 31;
       if (cls === 7 || cls === 18) continue;
       const iv = new Int32Array(Laz.HEAP32.buffer, pptr, 3);
@@ -207,7 +225,7 @@ async function decodeFile(Laz, u8, surf, stats) {
       const c = Math.floor((wx - LX0) / LCELL), r = Math.floor((wz - LZ0) / LCELL);
       if (c < 0 || r < 0 || c >= lcols || r >= lrows) continue;
       const k = r * lcols + c;
-      if (!(surf[k] >= mz)) surf[k] = mz;
+      if (!(surfMax[k] >= mz)) surfMax[k] = mz;
     }
     Laz._free(pptr);
     stats.points += count;
@@ -218,42 +236,6 @@ async function decodeFile(Laz, u8, surf, stats) {
   }
 }
 
-function fitRoof(cells) {
-  // cells: [{x,z,zup}] absolute NAVD88. Fit Z = a + bx*x + bz*z on the upper surface.
-  const zs = cells.map(p => p.zup).sort((a, b) => a - b);
-  const q = (t) => zs[Math.min(zs.length - 1, Math.max(0, Math.round((zs.length - 1) * t)))];
-  const lo = q(0.2), hi = q(0.9);
-  let use = cells.filter(p => p.zup >= lo - 0.4 && p.zup <= hi + 1.5);
-  if (use.length < 6) use = cells;
-  let sx = 0, sz = 0, sw = 0;
-  for (const p of use) { sx += p.x; sz += p.z; sw++; }
-  const cx = sx / sw, cz = sz / sw;
-  // normal equations for [a, bx, bz] with x,z relative to centroid, then expand
-  let sxx = 0, sxz = 0, szz = 0, sxzup = 0, szzup = 0, szup = 0;
-  for (const p of use) {
-    const x = p.x - cx, z = p.z - cz;
-    sxx += x * x; sxz += x * z; szz += z * z;
-    sxzup += x * p.zup; szzup += z * p.zup; szup += p.zup;
-  }
-  // | n    0    0 |   because x,z are centered, cross terms with 1 are ~0
-  // | 0   sxx  sxz |
-  // | 0   sxz  szz |
-  const det = sxx * szz - sxz * sxz;
-  let bx = 0, bz = 0, a = szup / sw;
-  if (Math.abs(det) > 1) {
-    bx = (szz * sxzup - sxz * szzup) / det;
-    bz = (sxx * szzup - sxz * sxzup) / det;
-  }
-  if (Math.hypot(bx, bz) > 1.4) { bx = 0; bz = 0; a = q(0.75); }
-  // a was the mean at the centroid; absolute plane is a + bx*(x-cx) + bz*(z-cz)
-  // = (a - bx*cx - bz*cz) + bx*x + bz*z
-  const a0 = (Math.hypot(bx, bz) > 1.4) ? a : (a - bx * cx - bz * cz);
-  const slope = Math.hypot(bx, bz);
-  const flatA = slope > 1.4 ? q(0.75) : a0;
-  const flatBx = slope > 1.4 ? 0 : bx;
-  const flatBz = slope > 1.4 ? 0 : bz;
-  return [round(flatA), round(flatBx), round(flatBz)];
-}
 function round(v) { return Math.round(v * 1000) / 1000; }
 
 function insideBuilding(b, x, z) {
@@ -262,18 +244,28 @@ function insideBuilding(b, x, z) {
   return true;
 }
 
+function median(arr) {
+  const s = arr.slice().sort((a, b) => a - b);
+  return s[Math.floor(s.length * 0.5)];
+}
+function quantile(arr, q) {
+  const s = arr.slice().sort((a, b) => a - b);
+  return s[Math.min(s.length - 1, Math.max(0, Math.round((s.length - 1) * q)))];
+}
+
 async function main() {
+  const wantDem = process.argv.includes('--dem') || !existsSync(join(ROOT, 'data/cal-elev.js'));
   const src = readFileSync(join(ROOT, 'data/cal-data.js'), 'utf8');
   const CAL_DATA = JSON.parse(src.slice(src.indexOf('{'), src.lastIndexOf('}') + 1));
+
   const buildings = CAL_DATA.b.map((b, i) => ({
-    id: i, kind: 'b', ring: pairs(b.o), holes: (b.x || []).map(pairs), osm: b.h,
+    id: i, kind: 'b', ring: pairs(b.o), holes: (b.x || []).map(pairs), osm: b.h, lv: b.lv || null, name: b.n || '',
   }));
   for (const k of ['doe', 'sproul']) {
-    if (CAL_DATA.m[k]) buildings.push({ id: k, kind: 'm', ring: pairs(CAL_DATA.m[k].o), holes: [], osm: CAL_DATA.m[k].h });
+    if (CAL_DATA.m[k]) buildings.push({ id: k, kind: 'm', ring: pairs(CAL_DATA.m[k].o), holes: (CAL_DATA.m[k].x || []).map(pairs), osm: CAL_DATA.m[k].h, lv: null, name: k });
   }
-  // wood polygons for tall-tree tagging, kept only as a mask via runtime class map — trees store height only.
 
-  const demP = fetchDem();
+  const demP = wantDem ? fetchDem() : Promise.resolve(loadExistingDem());
   const files = await lidarFiles();
   const H = await demP;
 
@@ -297,64 +289,99 @@ async function main() {
     }
   }
   await Promise.all(Array.from({ length: 6 }, worker));
-  console.log(`\ndecoded ${stats.files} files, ${stats.points} points, format ${JSON.stringify(stats.fmt)}`);
+  console.log(`\ndecoded ${stats.files} files, ${stats.points} points`);
 
-  let sCells = 0;
-  for (let i = 0; i < surf.length; i++) if (surf[i] === surf[i]) sCells++;
-  console.log(`surface cells ${sCells}`);
-
+  // ── 1. Clean Roof Heights (eroded interior median, validated against OSM levels) ──
   const roofs = CAL_DATA.b.map(() => null);
   const marks = {};
-  let fitted = 0;
+  let fitted = 0, rejected = 0;
   for (const b of buildings) {
-    const cells = [];
     let minx = Infinity, maxx = -Infinity, minz = Infinity, maxz = -Infinity;
     for (const p of b.ring) { minx = Math.min(minx, p[0]); maxx = Math.max(maxx, p[0]); minz = Math.min(minz, p[1]); maxz = Math.max(maxz, p[1]); }
     const c0 = Math.max(0, Math.floor((minx - LX0) / LCELL));
     const c1 = Math.min(lcols - 1, Math.ceil((maxx - LX0) / LCELL));
     const r0 = Math.max(0, Math.floor((minz - LZ0) / LCELL));
     const r1 = Math.min(lrows - 1, Math.ceil((maxz - LZ0) / LCELL));
+    const interior = [], all = [];
     for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
       const zup = surf[r * lcols + c];
       if (zup !== zup) continue;
       const x = LX0 + (c + 0.5) * LCELL, z = LZ0 + (r + 0.5) * LCELL;
       if (!insideBuilding(b, x, z)) continue;
       const g = demAt(H, x, z);
-      if (g == null || zup < g + 2) continue;
-      cells.push({ x, z, zup });
+      if (g == null || zup < g + 2.2) continue;
+      all.push({ zup, h: zup - g });
+      if (distToPolyEdge(b.ring, x, z) >= 1.6) interior.push({ zup, h: zup - g });
     }
-    if (cells.length < 6) continue;
-    const plane = fitRoof(cells);
-    const [cx, cz] = [0, 0];
-    let sx = 0, sz = 0; b.ring.forEach(p => { sx += p[0]; sz += p[1]; });
-    const mx = sx / b.ring.length, mz = sz / b.ring.length;
-    const roofZ = plane[0] + plane[1] * mx + plane[2] * mz;
-    const ground = demAt(H, mx, mz) || 0;
-    const height = roofZ - ground;
-    if (height < 2.5 || height > 80) continue;
+    const use = interior.length >= 6 ? interior : all;
+    if (use.length < 4) continue;
+
+    // Use median roof NAVD88 from interior cells to eliminate edge-tree overhangs and sloped-wedge artifacts
+    const medZup = median(use.map(p => p.zup));
+    const medH = median(use.map(p => p.h));
+    if (medH < 2.5 || medH > 90) continue;
+
+    // Cross-check against OSM building:levels / explicit height so post-2021 buildings or tree-covered sheds stay accurate
+    if (b.lv) {
+      const minExpected = b.lv * 2.7;
+      const maxExpected = b.lv * 5.2 + 4.0;
+      if (medH < minExpected || medH > maxExpected) {
+        rejected++;
+        continue;
+      }
+    }
+    // Also reject if overhanging trees pushed a small building >12m above OSM height
+    if (b.osm && medH > b.osm + 10 && medH > b.osm * 1.6) {
+      rejected++;
+      continue;
+    }
+
+    const plane = [round(medZup), 0, 0];
     if (b.kind === 'b') roofs[b.id] = plane;
     else marks[b.id] = plane;
     fitted++;
-    void cx; void cz;
   }
-  console.log(`roof planes ${fitted}`);
+  console.log(`roof planes ${fitted} kept, ${rejected} rejected in favor of OSM`);
 
-  // Canopy: local maxima of the lidar surface above bare earth, outside building footprints.
-  // This scan's public EPT labels roofs and trees as unclassified (class 1), not as building/veg classes.
+  // ── 2. Full-Spectrum Trees (4m–52m, buffered 3.5m away from buildings & roads) ──
   const mask = new Uint8Array(lcols * lrows);
-  for (const b of buildings) {
+  const stampPoly = (ring, holes, padCells) => {
     let minx = Infinity, maxx = -Infinity, minz = Infinity, maxz = -Infinity;
-    for (const p of b.ring) { minx = Math.min(minx, p[0]); maxx = Math.max(maxx, p[0]); minz = Math.min(minz, p[1]); maxz = Math.max(maxz, p[1]); }
-    const c0 = Math.max(0, Math.floor((minx - LX0) / LCELL) - 1);
-    const c1 = Math.min(lcols - 1, Math.ceil((maxx - LX0) / LCELL) + 1);
-    const r0 = Math.max(0, Math.floor((minz - LZ0) / LCELL) - 1);
-    const r1 = Math.min(lrows - 1, Math.ceil((maxz - LZ0) / LCELL) + 1);
+    for (const p of ring) { minx = Math.min(minx, p[0]); maxx = Math.max(maxx, p[0]); minz = Math.min(minz, p[1]); maxz = Math.max(maxz, p[1]); }
+    const c0 = Math.max(0, Math.floor((minx - LX0) / LCELL) - padCells);
+    const c1 = Math.min(lcols - 1, Math.ceil((maxx - LX0) / LCELL) + padCells);
+    const r0 = Math.max(0, Math.floor((minz - LZ0) / LCELL) - padCells);
+    const r1 = Math.min(lrows - 1, Math.ceil((maxz - LZ0) / LCELL) + padCells);
     for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
       const x = LX0 + (c + 0.5) * LCELL, z = LZ0 + (r + 0.5) * LCELL;
-      if (insideBuilding(b, x, z)) mask[r * lcols + c] = 1;
+      if (pip(ring, x, z) && !holes.some(h => pip(h, x, z))) mask[r * lcols + c] = 1;
+      else if (padCells > 0 && distToPolyEdge(ring, x, z) < padCells * LCELL) mask[r * lcols + c] = 1;
+    }
+  };
+  // Buffer 4m (2 cells) around every building so wall/parapet lidar returns never become fake 50m trees
+  for (const b of buildings) stampPoly(b.ring, b.holes, 2);
+  for (const st of (CAL_DATA.stadium || [])) stampPoly(pairs(st), [], 1);
+  for (const p of (CAL_DATA.pitches || [])) stampPoly(pairs(p.o), [], 0);
+  // Mask out city streets & campus roads so vehicles/streetlights don't become trees
+  for (const L of (CAL_DATA.lines || [])) {
+    if (L[1] < 1) continue;
+    const hw = L[0] * 0.55;
+    for (let i = 2; i + 3 < L.length; i += 2) {
+      const ax = L[i], az = L[i + 1], bx = L[i + 2], bz = L[i + 3];
+      const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / LCELL));
+      for (let s = 0; s <= steps; s++) {
+        const x = ax + (bx - ax) * s / steps, z = az + (bz - az) * s / steps;
+        const c = Math.floor((x - LX0) / LCELL), r = Math.floor((z - LZ0) / LCELL);
+        const cr = Math.ceil(hw / LCELL);
+        for (let dr = -cr; dr <= cr; dr++) for (let dc = -cr; dc <= cr; dc++) {
+          const rr = r + dr, cc = c + dc;
+          if (rr >= 0 && cc >= 0 && rr < lrows && cc < lcols) mask[rr * lcols + cc] = 1;
+        }
+      }
     }
   }
-  const cands = [];
+
+  const campusCands = [], hillCands = [];
   for (let r = 1; r < lrows - 1; r++) for (let c = 1; c < lcols - 1; c++) {
     if (mask[r * lcols + c]) continue;
     const zup = surf[r * lcols + c];
@@ -363,48 +390,62 @@ async function main() {
     const g = demAt(H, x, z);
     if (g == null) continue;
     const h = zup - g;
-    if (h < 4 || h > 55) continue;
+    if (h < 3.4 || h > 52) continue;
     let max = true;
     for (let dr = -1; dr <= 1 && max; dr++) for (let dc = -1; dc <= 1; dc++) {
       if (!dr && !dc) continue;
       const o = surf[(r + dr) * lcols + c + dc];
       if (o === o && o > zup) { max = false; break; }
     }
-    if (max) cands.push({ x: round(x), z: round(z), h: round(h) });
+    if (!max) continue;
+    const inCampus = x >= -800 && x <= 820 && z >= -560 && z <= 560;
+    if (inCampus) campusCands.push({ x: round(x), z: round(z), h: round(h) });
+    else hillCands.push({ x: round(x), z: round(z), h: round(h) });
   }
-  cands.sort((a, b) => b.h - a.h);
+
   const kept = [];
   const stamp = new Uint8Array(lcols * lrows);
-  const rad = Math.ceil(6 / LCELL);
-  for (const t of cands) {
-    const c = Math.floor((t.x - LX0) / LCELL), r = Math.floor((t.z - LZ0) / LCELL);
-    let blocked = false;
-    for (let dr = -rad; dr <= rad && !blocked; dr++) for (let dc = -rad; dc <= rad; dc++) {
-      if (dr * dr + dc * dc > rad * rad) continue;
-      const rr = r + dr, cc = c + dc;
-      if (rr < 0 || cc < 0 || rr >= lrows || cc >= lcols) continue;
-      if (stamp[rr * lcols + cc]) blocked = true;
+  const placeFrom = (list, minRadM, maxRadM, limit) => {
+    list.sort((a, b) => b.h - a.h);
+    let added = 0;
+    for (const t of list) {
+      if (added >= limit) break;
+      const c = Math.floor((t.x - LX0) / LCELL), r = Math.floor((t.z - LZ0) / LCELL);
+      const radM = t.h > 18 ? maxRadM : minRadM;
+      const rad = Math.ceil(radM / LCELL);
+      let blocked = false;
+      for (let dr = -rad; dr <= rad && !blocked; dr++) for (let dc = -rad; dc <= rad; dc++) {
+        if (dr * dr + dc * dc > rad * rad) continue;
+        const rr = r + dr, cc = c + dc;
+        if (rr < 0 || cc < 0 || rr >= lrows || cc >= lcols) continue;
+        if (stamp[rr * lcols + cc]) blocked = true;
+      }
+      if (blocked) continue;
+      stamp[r * lcols + c] = 1;
+      kept.push([t.x, t.z, t.h]);
+      added++;
     }
-    if (blocked) continue;
-    stamp[r * lcols + c] = 1;
-    kept.push([t.x, t.z, t.h]);
-    if (kept.length >= 3400) break;
-  }
-  console.log(`trees ${kept.length} (from ${cands.length} canopy peaks)`);
+  };
+  // Keep full-height-spectrum trees across campus (short 3.4m-18m trees AND tall 18m-52m redwoods/eucalyptus!)
+  placeFrom(campusCands.filter(t => t.h >= 16), 7, 7, 1600);
+  placeFrom(campusCands.filter(t => t.h < 16), 5.2, 5.2, 2600);
+  placeFrom(hillCands, 11, 13, 1000);
+  console.log(`trees ${kept.length} (campus cands=${campusCands.length}, hill cands=${hillCands.length})`);
 
-  const b64 = Buffer.from(H.buffer, H.byteOffset, H.byteLength).toString('base64');
-  const elevJs = `// Generated by tools/build-usgs.mjs — USGS 3DEP bare-earth elevation (lidar DEM).\n// Heights are centimeters NAVD88, uint16 little-endian, row-major, cell ${CELL} m.\nconst CAL_ELEV = ${JSON.stringify({
-    source: 'USGS 3DEP bare-earth DEM, Alameda County lidar 2021',
-    x0: X0, z0: Z0, cell: CELL, cols, rows,
-  })};\nCAL_ELEV.b64 = ${JSON.stringify(b64)};\n`;
-  // JSON.stringify on the object won't include b64 if we add it after — we inlined b64 separately. Good.
-  writeFileSync(join(ROOT, 'data/cal-elev.js'), elevJs);
-  const lidarJs = `// Generated by tools/build-usgs.mjs — roof planes and canopy from USGS QL0 lidar.\n// roofs[i] aligns with CAL_DATA.b[i]: [a, bx, bz] where roof NAVD88 = a + bx*x + bz*z, or null.\nconst CAL_LIDAR = ${JSON.stringify({
+  if (wantDem) {
+    const b64 = Buffer.from(H.buffer, H.byteOffset, H.byteLength).toString('base64');
+    const elevJs = `// Generated by tools/build-usgs.mjs — USGS 3DEP bare-earth elevation (lidar DEM).\n// Heights are centimeters NAVD88, uint16 little-endian, row-major, cell ${CELL} m.\nconst CAL_ELEV = ${JSON.stringify({
+      source: 'USGS 3DEP bare-earth DEM, Alameda County lidar 2021',
+      x0: X0, z0: Z0, cell: CELL, cols, rows,
+    })};\nCAL_ELEV.b64 = ${JSON.stringify(b64)};\n`;
+    writeFileSync(join(ROOT, 'data/cal-elev.js'), elevJs);
+  }
+  const lidarJs = `// Generated by tools/build-usgs.mjs — roof heights and full-spectrum canopy from USGS QL0 lidar.\n// roofs[i] aligns with CAL_DATA.b[i]: [roofNAVD88, 0, 0] or null.\nconst CAL_LIDAR = ${JSON.stringify({
     source: 'USGS 3DEP Alameda County QL0 lidar, collected 2021 (CA_AlamedaCo_3_2021)',
     roofs, marks, trees: kept,
   })};\n`;
   writeFileSync(join(ROOT, 'data/cal-lidar.js'), lidarJs);
-  console.log('wrote data/cal-elev.js', (elevJs.length / 1e6).toFixed(2), 'MB and data/cal-lidar.js', (lidarJs.length / 1e3).toFixed(0), 'KB');
+  console.log('wrote data/cal-lidar.js', (lidarJs.length / 1e3).toFixed(0), 'KB');
 }
 
 main().catch(e => { console.error(e); process.exit(1); });

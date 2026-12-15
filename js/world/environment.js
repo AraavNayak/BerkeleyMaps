@@ -7,7 +7,7 @@
 // ══════════════════════════════════════════════════
 const ENV = {
   road: null, ground: null, kerbs: [], barriers: [], gantryBars: [], gantryLights: [], pylons: [], stands: [],
-  ambient: null, sun: null, fills: [], sky: null, stars: null, earth: null, props: null, weather: null,
+  ambient: null, hemi: null, sun: null, fills: [], sky: null, stars: null, earth: null, props: null, weather: null,
   theme: 'neon', light: 'night', campus: null, sunDir: null,
 };
 const THEMES = {
@@ -25,14 +25,14 @@ const THEMES = {
              gantry: [0x00f7ff, 0xffffff], weather: null, fogMul: 0.12, tint: null, space: true },
 };
 THEMES.campus = { name: 'UC BERKELEY', ground: 0x6b7350, tex: 'grass', road: 0x6a6966, kerb: [[0.0, 0.032, 0.125], [0.98, 0.46, 0.008]],
-                  barrier: [0x003262, 0xfdb515], stand: 0x003262, gantry: [0xfdb515], weather: null, fogMul: 0.32, tint: null };
+                  barrier: [0x003262, 0xfdb515], stand: 0x003262, gantry: [0xfdb515], weather: null, fogMul: 0.24, tint: null };
 const THEME_ORDER = ['neon', 'snow', 'desert', 'volcano', 'forest', 'moon'];
 const LIGHTS = {
-  day:      { name: 'DAY',      top: 0x2f6fd0, hor: 0xbfd9f2, sun: 0xfff2df, sunI: 1.8, elev: 55, azim: 35,  amb: 0xcfd8e6, ambI: 0.55, fog: 0.0035, exp: 1.0,  neon: 0.45, fill: 0,   gantry: 0.3, stars: false, bright: 1 },
-  sunset:   { name: 'SUNSET',   top: 0x2b3a78, hor: 0xff9457, sun: 0xffa060, sunI: 1.5, elev: 7,  azim: 250, amb: 0xffc9a0, ambI: 0.45, fog: 0.006,  exp: 1.05, neon: 0.8,  fill: 0.3, gantry: 1,   stars: false, bright: 0.7 },
-  overcast: { name: 'OVERCAST', top: 0x7d8994, hor: 0xc9d0d6, sun: 0xe8eef3, sunI: 0.5, elev: 60, azim: 120, amb: 0xdfe4e8, ambI: 0.9,  fog: 0.008,  exp: 1.0,  neon: 0.55, fill: 0,   gantry: 0.4, stars: false, bright: 0.85 },
-  dusk:     { name: 'DUSK',     top: 0x0e1640, hor: 0x7a4a8f, sun: 0xb08cff, sunI: 0.45, elev: 3, azim: 290, amb: 0x6a5a9a, ambI: 0.5,  fog: 0.009,  exp: 1.1,  neon: 1.2,  fill: 1.2, gantry: 2,   stars: true,  bright: 0.35 },
-  night:    { name: 'NIGHT',    top: 0x05000c, hor: 0x14062a, sun: 0xffeedd, sunI: 0.6, elev: 50, azim: 30,  amb: 0x221133, ambI: 0.8,  fog: 0.012,  exp: 1.2,  neon: 1.5,  fill: 2,   gantry: 3,   stars: true,  bright: 0.1 },
+  day:      { name: 'DAY',      top: 0x2b6bc9, hor: 0xc8dff4, sun: 0xfff3e2, sunI: 1.65, elev: 52, azim: 42,  amb: 0xd8e3ef, ambI: 0.26, hemiSky: 0xd6e8ff, hemiGnd: 0x687250, hemiI: 0.65, fog: 0.0022, exp: 0.98, neon: 0.45, fill: 0,   gantry: 0.3, stars: false, bright: 1 },
+  sunset:   { name: 'SUNSET',   top: 0x2b3a78, hor: 0xff9457, sun: 0xffa060, sunI: 1.45, elev: 11, azim: 250, amb: 0xffc9a0, ambI: 0.28, hemiSky: 0xffb88c, hemiGnd: 0x544a3d, hemiI: 0.45, fog: 0.0045, exp: 1.02, neon: 0.8,  fill: 0.3, gantry: 1,   stars: false, bright: 0.7 },
+  overcast: { name: 'OVERCAST', top: 0x7d8994, hor: 0xc9d0d6, sun: 0xe8eef3, sunI: 0.55, elev: 60, azim: 120, amb: 0xdfe4e8, ambI: 0.45, hemiSky: 0xdce2e8, hemiGnd: 0x6a6e64, hemiI: 0.65, fog: 0.0065, exp: 0.98, neon: 0.55, fill: 0,   gantry: 0.4, stars: false, bright: 0.85 },
+  dusk:     { name: 'DUSK',     top: 0x0e1640, hor: 0x7a4a8f, sun: 0xb08cff, sunI: 0.45, elev: 3,  azim: 290, amb: 0x6a5a9a, ambI: 0.32, hemiSky: 0x5b4d8a, hemiGnd: 0x262230, hemiI: 0.38, fog: 0.0075, exp: 1.08, neon: 1.2,  fill: 1.2, gantry: 2,   stars: true,  bright: 0.35 },
+  night:    { name: 'NIGHT',    top: 0x05000c, hor: 0x14062a, sun: 0xffeedd, sunI: 0.55, elev: 50, azim: 30,  amb: 0x221133, ambI: 0.45, hemiSky: 0x1d2444, hemiGnd: 0x121018, hemiI: 0.35, fog: 0.009,  exp: 1.15, neon: 1.5,  fill: 2,   gantry: 3,   stars: true,  bright: 0.1 },
 };
 const LIGHT_ORDER = ['day', 'sunset', 'overcast', 'dusk', 'night'];
 
@@ -344,6 +344,11 @@ function applyLighting(key) {
   scene.fog.density = L.fog * T.fogMul;
   // lights
   ENV.ambient.color.set(T.space ? 0x8890a0 : L.amb); ENV.ambient.intensity = T.space ? 0.35 : L.ambI;
+  if (ENV.hemi) {
+    ENV.hemi.color.set(T.space ? 0x8890a0 : (L.hemiSky || L.hor));
+    ENV.hemi.groundColor.set(T.space ? 0x22242a : (L.hemiGnd || 0x5c6648));
+    ENV.hemi.intensity = T.space ? 0.15 : (L.hemiI ?? 0.5);
+  }
   ENV.sun.color.set(L.sun); ENV.sun.intensity = T.space ? Math.max(1.6, L.sunI * 1.4) : L.sunI;
   const C = new THREE.Vector3(20, 0, 40);
   ENV.sun.position.copy(C).addScaledVector(sunDir, 220);
@@ -362,19 +367,24 @@ function updateEnvLine() {
   if (el) el.innerHTML = `TERRAIN: <b>${THEMES[ENV.theme].name}</b> (G) · LIGHTING: <b>${LIGHTS[ENV.light].name}</b> (L)`;
 }
 function buildLighting() {
-  const ambient = new THREE.AmbientLight(0x221133, 0.8);
+  const ambient = new THREE.AmbientLight(0x221133, 0.4);
   scene.add(ambient);
   ENV.ambient = ambient;
+
+  const hemi = new THREE.HemisphereLight(0xd6e8ff, 0x687250, 0.65);
+  scene.add(hemi);
+  ENV.hemi = hemi;
 
   const dir = new THREE.DirectionalLight(0xffeedd, 0.6);
   dir.position.set(80, 80, 40);
   dir.castShadow = true;
   dir.shadow.mapSize.set(2048, 2048);
-  dir.shadow.camera.near = 0.5;
-  dir.shadow.camera.far = 800;
-  const S = 130;
+  dir.shadow.camera.near = 1;
+  dir.shadow.camera.far = 900;
+  const S = 180;
   Object.assign(dir.shadow.camera, { left: -S, right: S, top: S, bottom: -S });
-  dir.shadow.bias = -0.0003;
+  dir.shadow.bias = -0.0004;
+  dir.shadow.normalBias = 0.03;
   scene.add(dir); scene.add(dir.target);
   ENV.sun = dir;
 

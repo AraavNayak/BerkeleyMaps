@@ -1,14 +1,12 @@
-// Cal Turismo: shared helpers, textures, analysis maps, ground, generic buildings.
+// Berkeley Maps: shared helpers, textures, analysis maps, ground, creek, fields, generic & multi-part buildings.
 // ══════════════════════════════════════════════════
-//  Cal Turismo — the UC Berkeley campus, built from OpenStreetMap
-//  Every building sits on its real footprint at its real position and
-//  (where the map knows it) its real height. The lap follows real campus
-//  paths: Sproul Plaza → Sather Gate → Campanile Way → West Circle →
-//  past the Gateway → Hearst Ave → North Gate → around Memorial Glade →
-//  past the Campanile → Eshleman → Barrow Lane → Bancroft → Sproul.
+//  UC Berkeley campus, built from OpenStreetMap + USGS 3DEP/QL0 lidar
 // ══════════════════════════════════════════════════
-const CALG = { x0: -720, z0: -470, w: 1040, h: 940 };   // ground texture / analysis extent (m)
-const CAL_STATE = { hmap: null, cls: null, mats: {}, lampMat: null, glowMats: [], winMats: [] };
+const CALG = { x0: -800, z0: -560, w: 1620, h: 1120 };   // ground texture / analysis extent (m)
+const CAL_STATE = {
+  hmap: null, cls: null, mats: {}, lampMat: null, glowMats: [], winMats: [],
+  groundCanvas: null, groundScale: 2,
+};
 
 // USGS 3DEP bare-earth grid (centimeters NAVD88). Missing file → flat ground, old hill fallback.
 function calElevInit() {
@@ -32,13 +30,13 @@ function calTerrainY(x, z) {
   const y1 = at(r0 + 1, c0) * (1 - tx) + at(r0 + 1, c0 + 1) * tx;
   return y0 * (1 - tz) + y1 * tz;
 }
-// Sproul path and the cafe plaza are one level. The bare-earth grid dips a few meters toward Lower Sproul.
+// Upper Sproul Plaza & Chavez Patio form a level promenade (~82.8m) above Lower Sproul (~79m).
 function calLiftPlaza() {
   const E = (typeof CAL_ELEV !== 'undefined') ? CAL_ELEV : null;
   if (!E || !E.h || E._plaza) return;
   E._plaza = 1;
-  const target = Math.round(calTerrainY(-132, 208) * 100);
-  const x0 = -198, x1 = -128, z0 = 192, z1 = 230, feather = 12;
+  const target = Math.round(calTerrainY(-134, 242) * 100);
+  const x0 = -168, x1 = -95, z0 = 192, z1 = 324, feather = 10;
   const H = E.h, w = E.cols;
   for (let r = 0; r < E.rows; r++) {
     const z = E.z0 + (r + 0.5) * E.cell;
@@ -53,6 +51,50 @@ function calLiftPlaza() {
       const i = r * w + c;
       const y = H[i] + (target - H[i]) * t;
       if (y > H[i]) H[i] = y;
+    }
+  }
+}
+// Carve a subtle channel along open-air Strawberry Creek (skipping bridge crossings).
+function calCarveCreek(D) {
+  const E = (typeof CAL_ELEV !== 'undefined') ? CAL_ELEV : null;
+  if (!E || !E.h || E._creek) return;
+  E._creek = 1;
+  const bridges = (D.bridges || []).map(b => calPairs(b.pts));
+  const nearBridge = (x, z) => {
+    for (const seg of bridges) {
+      for (let i = 0; i + 1 < seg.length; i++) {
+        const ax = seg[i][0], az = seg[i][1], bx = seg[i + 1][0], bz = seg[i + 1][1];
+        const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1;
+        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
+        if (Math.hypot(x - (ax + dx * t), z - (az + dz * t)) < 6) return true;
+      }
+    }
+    return false;
+  };
+  const H = E.h, w = E.cols;
+  for (const W of (D.water || [])) {
+    if (W[0] !== 'l') continue;
+    for (let i = 2; i + 3 < W.length; i += 2) {
+      const ax = W[i], az = W[i + 1], bx = W[i + 2], bz = W[i + 3];
+      const len = Math.hypot(bx - ax, bz - az);
+      const steps = Math.max(1, Math.ceil(len / 2));
+      for (let s = 0; s <= steps; s++) {
+        const x = ax + (bx - ax) * s / steps, z = az + (bz - az) * s / steps;
+        if (nearBridge(x, z)) continue;
+        const c0 = Math.max(0, Math.floor((x - 5 - E.x0) / E.cell));
+        const c1 = Math.min(E.cols - 1, Math.ceil((x + 5 - E.x0) / E.cell));
+        const r0 = Math.max(0, Math.floor((z - 5 - E.z0) / E.cell));
+        const r1 = Math.min(E.rows - 1, Math.ceil((z + 5 - E.z0) / E.cell));
+        for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
+          const px = E.x0 + (c + 0.5) * E.cell, pz = E.z0 + (r + 0.5) * E.cell;
+          const d = Math.hypot(px - x, pz - z);
+          if (d < 4.5) {
+            const drop = Math.round(95 * (1 - d / 4.5));
+            const idx = r * w + c;
+            if (H[idx] > drop + 100) H[idx] -= Math.round(drop * 0.35);
+          }
+        }
+      }
     }
   }
 }
@@ -173,11 +215,13 @@ function calTex(cv, rep = true) {
 }
 // One storey of facade. UV v repeats once per floor, so a 3-storey wall shows three stacked copies.
 const CAL_FACADE = {
-  stucco:   { wall: '#efe6d6', pier: '#e4d9c6', win: [0.22, 0.13, 0.78, 0.82], frame: '#f7f3ea', glass: ['#7d8d98', '#243038'], sill: '#e7dccb', lit: 0.34, mull: 1, arch: false, seed: 3 },
-  brick:    { wall: '#8d4a3a', brick: true, win: [0.24, 0.15, 0.76, 0.78], frame: '#f3ecdf', glass: ['#6a7c88', '#1b242c'], sill: '#efe6d6', lit: 0.42, mull: 1, arch: false, seed: 9 },
-  concrete: { wall: '#c8c5bb', pier: '#b7b5ad', win: [0.06, 0.40, 0.94, 0.70], frame: '#8d8b84', glass: ['#3e5160', '#161e26'], sill: '#b4b2aa', lit: 0.62, mull: 3, arch: false, seed: 11 },
-  granite:  { wall: '#e6decc', pier: '#d4cbb6', win: [0.28, 0.08, 0.72, 0.92], frame: '#f6f1e6', glass: ['#667884', '#1e262c'], sill: '#f3eadc', lit: 0.4, mull: 1, arch: true, courses: true, seed: 4 },
-  civic:    { wall: '#f6f3ec', pier: '#ebe6dc', win: [0.15, 0.11, 0.85, 0.84], frame: '#fbf9f4', glass: ['#617480', '#1a232b'], sill: '#f4f0e8', lit: 0.2, mull: 1, arch: false, seed: 17 },
+  stucco:   { wall: '#ece4d4', pier: '#e1d7c4', win: [0.22, 0.14, 0.78, 0.80], frame: '#f5f1e8', glass: ['#6d8290', '#202b34'], sill: '#e4dac9', lit: 0.34, mull: 1, arch: false, seed: 3 },
+  brick:    { wall: '#8d4a3a', brick: true, win: [0.24, 0.15, 0.76, 0.78], frame: '#f0e9dc', glass: ['#5f7482', '#1a232b'], sill: '#eae1d0', lit: 0.42, mull: 1, arch: false, seed: 9 },
+  concrete: { wall: '#c9c5bc', pier: '#b7b4ac', win: [0.07, 0.34, 0.93, 0.74], frame: '#8a8881', glass: ['#3a4e5e', '#141c24'], sill: '#b2afa7', lit: 0.56, mull: 3, arch: false, seed: 11 },
+  granite:  { wall: '#e4dccb', pier: '#d3cab5', win: [0.27, 0.09, 0.73, 0.90], frame: '#f4efe4', glass: ['#617482', '#1d252b'], sill: '#efe6d8', lit: 0.4, mull: 1, arch: true, courses: true, seed: 4 },
+  civic:    { wall: '#f3efe6', pier: '#e7e1d6', win: [0.16, 0.12, 0.84, 0.82], frame: '#faf7f0', glass: ['#5d7280', '#1a232b'], sill: '#f0ece3', lit: 0.2, mull: 1, arch: false, seed: 17 },
+  glass:    { wall: '#aeb6bc', pier: '#9aa3aa', win: [0.04, 0.08, 0.96, 0.88], frame: '#d8dde0', glass: ['#7f9fb2', '#263a48'], sill: '#c5cbd0', lit: 0.55, mull: 2, arch: false, seed: 27 },
+  wood:     { wall: '#6e4d37', shingle: true, win: [0.24, 0.16, 0.76, 0.78], frame: '#e6dccb', glass: ['#536570', '#1a2228'], sill: '#d6cbb8', lit: 0.42, mull: 2, arch: false, seed: 37 },
 };
 function calBrickCourses(g, W, H, seed) {
   const colors = ['#a35340', '#8c4334', '#b15e48', '#7a3c30', '#c46a52'];
@@ -193,12 +237,25 @@ function calBrickCourses(g, W, H, seed) {
   }
   g.globalAlpha = 1;
 }
+function calShingleCourses(g, W, H, seed) {
+  const R = envRng(seed), sh = 14, sw = 18;
+  g.fillStyle = '#5c402c'; g.fillRect(0, 0, W, H);
+  for (let row = 0, y = 0; y < H; y += sh, row++) {
+    const off = (row % 2) ? sw / 2 : 0;
+    for (let x = -sw; x < W; x += sw) {
+      const k = (R() * 22 | 0) - 10;
+      g.fillStyle = `rgb(${102 + k},${72 + (k * 0.7 | 0)},${50 + (k * 0.5 | 0)})`;
+      g.fillRect(x + off + 1, y + 1, sw - 1, sh - 2);
+    }
+  }
+}
 function calFacadeTex(style) {
   const o = CAL_FACADE[style];
   const px = 168, bays = 4, W = bays * px, H = px, R = envRng(o.seed);
   const cv = calCanvas(W, H), g = cv.getContext('2d');
   const lc = calCanvas(W, H), l = lc.getContext('2d');
   if (o.brick) calBrickCourses(g, W, H, o.seed + 20);
+  else if (o.shingle) calShingleCourses(g, W, H, o.seed + 30);
   else {
     g.fillStyle = o.wall; g.fillRect(0, 0, W, H);
     for (let i = 0; i < 3500; i++) { g.fillStyle = `rgba(80,60,40,${R() * 0.05})`; g.fillRect(R() * W, R() * H, 2, 2); }
@@ -207,7 +264,7 @@ function calFacadeTex(style) {
       for (let y = 12; y < H; y += 14) { g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
     }
   }
-  g.fillStyle = 'rgba(0,0,0,0.14)'; g.fillRect(0, 0, W, 5);                 // floor shadow, tiles against the sill below
+  g.fillStyle = 'rgba(0,0,0,0.14)'; g.fillRect(0, 0, W, 5);
   l.fillStyle = '#000'; l.fillRect(0, 0, W, H);
   const punch = (ctx, x0, y0, x1, y1, fill) => {
     ctx.beginPath();
@@ -219,7 +276,7 @@ function calFacadeTex(style) {
   for (let b = 0; b < bays; b++) {
     const x0 = b * px + o.win[0] * px, x1 = b * px + o.win[2] * px;
     const y1 = px - o.win[1] * px, y0 = px - o.win[3] * px;
-    if (!o.brick && o.pier) { g.fillStyle = o.pier; g.fillRect(b * px, 6, px * 0.08, H - 6); g.fillRect((b + 1) * px - px * 0.08, 6, px * 0.08, H - 6); }
+    if (!o.brick && !o.shingle && o.pier) { g.fillStyle = o.pier; g.fillRect(b * px, 6, px * 0.08, H - 6); g.fillRect((b + 1) * px - px * 0.08, 6, px * 0.08, H - 6); }
     g.fillStyle = o.frame;
     punch(g, x0 - 5, y0 - 5, x1 + 5, y1 + 4, o.frame);
     const gr = g.createLinearGradient(0, y0, 0, y1); gr.addColorStop(0, o.glass[0]); gr.addColorStop(1, o.glass[1]);
@@ -313,7 +370,7 @@ function calDoorTex() {
   l.fillStyle = '#ffd09a'; l.fillRect(24, 20, W - 48, 74); l.fillRect(24, 110, W - 48, 112);
   return { map: calTex(cv, false), lit: calTex(lc, false) };
 }
-// Curtain wall used by the modern landmarks (MLK, UAB, Gateway). One texture covers the whole face.
+// Curtain wall used by modern landmarks (MLK, UAB, Gateway).
 function calWindowTex(opts) {
   const { bays = 4, floors = 4, px = 128, win = [0.24, 0.16, 0.76, 0.78], glass = ['#566577', '#232b35'], band = '#e9e6e0', lit = 0.45, seed = 7, arch = false, mull = 2 } = opts;
   const W = bays * px, H = floors * px, R = envRng(seed);
@@ -369,18 +426,13 @@ function calAnalysis(D) {
   c.fillStyle = '#ff0000'; D.lawn.forEach(r => { poly(c, calPairs(r)); c.fill(); });
   c.fillStyle = '#00ff00'; D.wood.forEach(r => { poly(c, calPairs(r)); c.fill(); });
   c.fillStyle = '#0000ff'; D.park.forEach(r => { poly(c, calPairs(r)); c.fill(); });
+  D.paved.forEach(r => { poly(c, calPairs(r)); c.fill(); });
   c.strokeStyle = '#0000ff'; c.lineCap = 'round'; c.lineJoin = 'round';
   for (const L of D.lines) { c.lineWidth = L[0] + 1; c.beginPath(); for (let i = 2; i < L.length; i += 2) i === 2 ? c.moveTo(L[i], L[i + 1]) : c.lineTo(L[i], L[i + 1]); c.stroke(); }
   CAL_STATE.cls = c.getImageData(0, 0, CALG.w, CALG.h).data;
 }
 
-// Zone colours are keys for the detail shader. Keep them far apart so a filtered edge still picks the right material.
-const CAL_GCOL = {
-  fill: '#667544', lawn: '#4f8f38', wood: '#2c4624', park: '#4a4b50',
-  plaza: '#c45c48', path: '#d4cfc2', pathEdge: '#b9b4a6', road: '#5e5d5b', street: '#3a3a3e',
-  water: '#2c6270', pad: '#8b8680',
-};
-function calLin3(hex) { const c = new THREE.Color(hex).convertSRGBToLinear(); return new THREE.Vector3(c.r, c.g, c.b); }
+// ── ground detail textures + crisp RGB-splat + biome-tint shader ──
 function calDetailTex(seed, paint) {
   const cv = calCanvas(256, 256);
   paint(cv.getContext('2d'), envRng(seed));
@@ -395,30 +447,30 @@ function calPaintGrass(hex, litter) {
     g.fillStyle = hex; g.fillRect(0, 0, S, S);
     for (let i = 0; i < 520; i++) {
       const x = R() * S, y = R() * S, rw = 10 + R() * 26, rh = 7 + R() * 16, rot = R() * 3;
-      g.fillStyle = `rgba(${40 + (R() * 50 | 0)},${90 + (R() * 80 | 0)},${24 + (R() * 30 | 0)},${0.16 + R() * 0.28})`;
+      g.fillStyle = `rgba(${40 + (R() * 50 | 0)},${90 + (R() * 80 | 0)},${24 + (R() * 30 | 0)},${0.14 + R() * 0.22})`;
       for (const ox of [0, -S, S]) for (const oy of [0, -S, S]) {
         g.beginPath(); g.ellipse(x + ox, y + oy, rw, rh, rot, 0, 7); g.fill();
       }
     }
-    for (let i = 0; i < 2800; i++) {
+    for (let i = 0; i < 2600; i++) {
       const x = R() * S, y = R() * S, dx = (R() - 0.5) * 2, dy = -3 - R() * 8;
-      g.strokeStyle = `rgba(${24 + (R() * 40 | 0)},${70 + (R() * 90 | 0)},${16 + (R() * 28 | 0)},${0.4 + R() * 0.45})`;
+      g.strokeStyle = `rgba(${24 + (R() * 40 | 0)},${70 + (R() * 90 | 0)},${16 + (R() * 28 | 0)},${0.35 + R() * 0.4})`;
       g.lineWidth = 1;
       const blade = (px, py) => { g.beginPath(); g.moveTo(px, py); g.lineTo(px + dx, py + dy); g.stroke(); };
       blade(x, y);
       if (x < 14) blade(x + S, y); if (x > S - 14) blade(x - S, y);
       if (y < 14) blade(x, y + S); if (y > S - 14) blade(x, y - S);
     }
-    if (litter) for (let i = 0; i < 240; i++) {
-      g.fillStyle = R() < 0.5 ? 'rgba(120,72,36,0.45)' : 'rgba(160,120,48,0.35)';
+    if (litter) for (let i = 0; i < 260; i++) {
+      g.fillStyle = R() < 0.5 ? 'rgba(110,66,34,0.48)' : 'rgba(150,112,48,0.38)';
       g.fillRect(R() * S, R() * S, 2 + R() * 3, 1 + R() * 2);
     }
   };
 }
 function calPaverTex() {
   const S = 256, L = 32, W = 16, cv = calCanvas(S, S), g = cv.getContext('2d');
-  const cols = ['#c4624a', '#b35640', '#cf7458', '#a34c3a', '#d07a62', '#9a4534'];
-  g.fillStyle = '#e4d6c8'; g.fillRect(0, 0, S, S);
+  const cols = ['#b85e49', '#a6513e', '#c46c54', '#9a4938', '#c7745d', '#924232'];
+  g.fillStyle = '#d4c6b6'; g.fillRect(0, 0, S, S);
   let n = 0;
   const hPair = (x, y) => { g.fillStyle = cols[n++ % cols.length]; g.fillRect(x + 1, y + 1, L - 2, W - 2); g.fillStyle = cols[n++ % cols.length]; g.fillRect(x + 1, y + W + 1, L - 2, W - 2); };
   const vPair = (x, y) => { g.fillStyle = cols[n++ % cols.length]; g.fillRect(x + 1, y + 1, W - 2, L - 2); g.fillStyle = cols[n++ % cols.length]; g.fillRect(x + W + 1, y + 1, W - 2, L - 2); };
@@ -432,23 +484,23 @@ function calPaverTex() {
 }
 function calSlabTex() {
   return calDetailTex(121, (g, R) => {
-    g.fillStyle = '#b3aa9c'; g.fillRect(0, 0, 256, 256);
-    g.fillStyle = '#d2cbbd';
-    g.fillRect(4, 4, 120, 120); g.fillRect(132, 4, 120, 120); g.fillRect(4, 132, 120, 120); g.fillRect(132, 132, 120, 120);
-    for (let i = 0; i < 1600; i++) { g.fillStyle = `rgba(80,70,55,${R() * 0.15})`; g.fillRect(R() * 256, R() * 256, 1 + R() * 2, 1); }
+    g.fillStyle = '#aba396'; g.fillRect(0, 0, 256, 256);
+    g.fillStyle = '#ccc6b9';
+    g.fillRect(3, 3, 122, 122); g.fillRect(131, 3, 122, 122); g.fillRect(3, 131, 122, 122); g.fillRect(131, 131, 122, 122);
+    for (let i = 0; i < 1600; i++) { g.fillStyle = `rgba(80,70,55,${R() * 0.14})`; g.fillRect(R() * 256, R() * 256, 1 + R() * 2, 1); }
   });
 }
 function calAsphaltTex() {
   return calDetailTex(131, (g, R) => {
-    g.fillStyle = '#3c3c40'; g.fillRect(0, 0, 256, 256);
+    g.fillStyle = '#3d3e42'; g.fillRect(0, 0, 256, 256);
     for (let i = 0; i < 4000; i++) {
       const x = R() * 256, y = R() * 256;
-      g.fillStyle = R() < 0.5 ? `rgba(255,255,255,${R() * 0.16})` : `rgba(0,0,0,${R() * 0.22})`;
+      g.fillStyle = R() < 0.5 ? `rgba(255,255,255,${R() * 0.14})` : `rgba(0,0,0,${R() * 0.2})`;
       g.fillRect(x, y, 1 + R() * 2, 1 + R());
       if (x < 4) g.fillRect(x + 256, y, 2, 1);
       if (y < 4) g.fillRect(x, y + 256, 2, 1);
     }
-    g.strokeStyle = 'rgba(20,20,22,0.45)'; g.lineWidth = 1;
+    g.strokeStyle = 'rgba(20,20,22,0.38)'; g.lineWidth = 1;
     for (let i = 0; i < 6; i++) {
       g.beginPath(); let x = R() * 256, y = R() * 256; g.moveTo(x, y);
       for (let k = 0; k < 5; k++) { x += (R() - 0.5) * 40; y += (R() - 0.5) * 24; g.lineTo(x, y); }
@@ -470,8 +522,8 @@ function calWaterTex() {
 function calGroundTex() {
   if (CAL_STATE.detail) return CAL_STATE.detail;
   CAL_STATE.detail = {
-    grass: calDetailTex(101, calPaintGrass('#5d8c3c', false)),
-    grove: calDetailTex(107, calPaintGrass('#3c552c', true)),
+    grass: calDetailTex(101, calPaintGrass('#689444', false)),
+    grove: calDetailTex(107, calPaintGrass('#3d522c', true)),
     dry: calDetailTex(109, calPaintGrass('#a89462', false)),
     brick: calPaverTex(),
     slab: calSlabTex(),
@@ -486,16 +538,10 @@ function calBindWorld(shader) {
     .replace('#include <common>', '#include <common>\nvarying vec3 vCalWp;')
     .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvCalWp=(modelMatrix*vec4(transformed,1.0)).xyz;');
 }
-function calDressGround(mat) {
+function calDressGround(mat, tintTex) {
   const D = calGroundTex(), U = {
     uGrass: { value: D.grass }, uGrove: { value: D.grove }, uBrick: { value: D.brick },
-    uSlab: { value: D.slab }, uRoad: { value: D.road }, uWater: { value: D.water },
-    cFill: { value: calLin3(CAL_GCOL.fill) }, cLawn: { value: calLin3(CAL_GCOL.lawn) },
-    cWood: { value: calLin3(CAL_GCOL.wood) }, cPlaza: { value: calLin3(CAL_GCOL.plaza) },
-    cPath: { value: calLin3(CAL_GCOL.path) }, cEdge: { value: calLin3(CAL_GCOL.pathEdge) },
-    cRoad: { value: calLin3(CAL_GCOL.road) }, cStreet: { value: calLin3(CAL_GCOL.street) },
-    cPark: { value: calLin3(CAL_GCOL.park) }, cWater: { value: calLin3(CAL_GCOL.water) },
-    cPad: { value: calLin3(CAL_GCOL.pad) },
+    uSlab: { value: D.slab }, uRoad: { value: D.road }, uTint: { value: tintTex },
   };
   mat.userData.calUniforms = U;
   mat.onBeforeCompile = (shader) => {
@@ -505,33 +551,31 @@ function calDressGround(mat) {
       .replace('#include <common>', `#include <common>
         varying vec3 vCalWp;
         ${CAL_SRGB_FN}
-        uniform sampler2D uGrass,uGrove,uBrick,uSlab,uRoad,uWater;
-        uniform vec3 cFill,cLawn,cWood,cPlaza,cPath,cEdge,cRoad,cStreet,cPark,cWater,cPad;`)
+        uniform sampler2D uGrass,uGrove,uBrick,uSlab,uRoad,uTint;`)
       .replace('#include <map_fragment>', `#ifdef USE_MAP
-        vec4 texelColor = texture2D(map, vUv);
-        texelColor = mapTexelToLinear(texelColor);
-        vec3 m = texelColor.rgb;
+        // Splat map channels are linear weights: R=brick, G=concrete/slab, B=asphalt, remainder=grass/grove
+        vec3 splat = texture2D(map, vUv).rgb;
+        float wBrick = splat.r;
+        float wSlab = splat.g;
+        float wRoad = splat.b;
+        float wSum = wBrick + wSlab + wRoad;
+        if (wSum > 1.0) { wBrick /= wSum; wSlab /= wSum; wRoad /= wSum; wSum = 1.0; }
+        float wGrass = max(0.0, 1.0 - wSum);
+
+        vec4 tint = texture2D(uTint, vUv);
         vec2 w = vCalWp.xz;
-        vec3 dGrass = calSrgb(texture2D(uGrass, w * 0.68).rgb);
+        vec3 dGrass = calSrgb(texture2D(uGrass, w * 0.65).rgb);
         vec3 dGrove = calSrgb(texture2D(uGrove, w * 0.55).rgb);
-        vec3 dBrick = calSrgb(texture2D(uBrick, w * 0.64).rgb);
-        vec3 dSlab = calSrgb(texture2D(uSlab, w * 0.36).rgb);
-        vec3 dRoad = calSrgb(texture2D(uRoad, w * 0.42).rgb);
-        vec3 dWater = calSrgb(texture2D(uWater, w * 0.22).rgb);
-        float best = dot(m-cFill, m-cFill); vec3 detail = dGrass; float organic = 1.0;
-        float kLawn = dot(m-cLawn, m-cLawn); if (kLawn < best) { best = kLawn; detail = dGrass; organic = 1.0; }
-        float kWood = dot(m-cWood, m-cWood); if (kWood < best) { best = kWood; detail = dGrove; organic = 1.0; }
-        float kPlaza = dot(m-cPlaza, m-cPlaza); if (kPlaza < best) { best = kPlaza; detail = dBrick; organic = 0.0; }
-        float kPath = dot(m-cPath, m-cPath); if (kPath < best) { best = kPath; detail = dSlab; organic = 0.0; }
-        float kEdge = dot(m-cEdge, m-cEdge); if (kEdge < best) { best = kEdge; detail = dSlab; organic = 0.0; }
-        float kRoad = dot(m-cRoad, m-cRoad); if (kRoad < best) { best = kRoad; detail = dRoad; organic = 0.0; }
-        float kStreet = dot(m-cStreet, m-cStreet); if (kStreet < best) { best = kStreet; detail = dRoad; organic = 0.0; }
-        float kPark = dot(m-cPark, m-cPark); if (kPark < best) { best = kPark; detail = dRoad; organic = 0.0; }
-        float kWater = dot(m-cWater, m-cWater); if (kWater < best) { best = kWater; detail = dWater; organic = 0.0; }
-        float kPad = dot(m-cPad, m-cPad); if (kPad < best) { best = kPad; detail = dSlab; organic = 0.0; }
-        float blotch = mix(1.0, 0.9 + 0.14 * sin(w.x * 0.037) * cos(w.y * 0.031), organic);
-        texelColor.rgb = detail * blotch;
-        diffuseColor *= texelColor;
+        vec3 dBrick = calSrgb(texture2D(uBrick, w * 1.15).rgb);
+        vec3 dSlab = calSrgb(texture2D(uSlab, w * 0.48).rgb);
+        vec3 dRoad = calSrgb(texture2D(uRoad, w * 0.45).rgb);
+
+        float blotch = 0.92 + 0.12 * sin(w.x * 0.037) * cos(w.y * 0.031);
+        vec3 grassCol = mix(dGrass, dGrove, clamp(1.0 - tint.r * 1.4, 0.0, 1.0)) * calSrgb(tint.rgb) * 1.55 * blotch;
+        // Tint.a carries painted street markings (yellow centerlines, white crosswalks)
+        vec3 roadCol = mix(dRoad, calSrgb(tint.rgb), clamp(tint.a, 0.0, 1.0));
+        vec3 col = grassCol * wGrass + dBrick * wBrick + dSlab * wSlab + roadCol * wRoad;
+        diffuseColor.rgb *= col;
       #endif`);
   };
 }
@@ -555,37 +599,104 @@ function calDressHills(mat) {
   };
 }
 
-// ── painted ground: lawns, groves, plazas, paths, roads, the creek ──
+// ── painted ground: RGB splat + biome/road-marking tint + cartographic minimap ──
 function calGround(D) {
-  const S = 3, W = CALG.w * S, H = CALG.h * S;
-  const cv = calCanvas(W, H), g = cv.getContext('2d');
-  g.setTransform(S, 0, 0, S, -CALG.x0 * S, -CALG.z0 * S);
-  const poly = ring => { g.beginPath(); ring.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.closePath(); };
-  const line = L => { g.beginPath(); for (let i = 2; i < L.length; i += 2) i === 2 ? g.moveTo(L[i], L[i + 1]) : g.lineTo(L[i], L[i + 1]); };
-  const C = CAL_GCOL;
-  g.fillStyle = C.fill; g.fillRect(CALG.x0, CALG.z0, CALG.w, CALG.h);
-  g.fillStyle = C.lawn; D.lawn.forEach(r => { poly(calPairs(r)); g.fill(); });
-  g.fillStyle = C.wood; D.wood.forEach(r => { poly(calPairs(r)); g.fill(); });
-  g.fillStyle = C.park; D.park.forEach(r => { poly(calPairs(r)); g.fill(); });
-  g.fillStyle = C.plaza; D.paved.forEach(r => { poly(calPairs(r)); g.fill(); });
-  g.lineCap = 'round'; g.lineJoin = 'round';
-  const byKind = [[], [], []]; D.lines.forEach(L => byKind[L[1]].push(L));
-  g.strokeStyle = C.pathEdge; byKind[0].forEach(L => { g.lineWidth = L[0] + 0.65; line(L); g.stroke(); });
-  g.strokeStyle = C.path; byKind[0].forEach(L => { g.lineWidth = L[0]; line(L); g.stroke(); });
-  g.strokeStyle = C.road; byKind[1].forEach(L => { g.lineWidth = L[0]; line(L); g.stroke(); });
-  g.strokeStyle = C.street; byKind[2].forEach(L => { g.lineWidth = L[0]; line(L); g.stroke(); });
-  for (const w of D.water) {
-    g.fillStyle = g.strokeStyle = C.water;
-    if (w[0] === 'l') { g.lineWidth = w[1]; line(w); g.stroke(); } else { poly(calPairs(w)); g.fill(); }
+  const poly = (g, ring) => { g.beginPath(); ring.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.closePath(); };
+  const line = (g, L) => { g.beginPath(); for (let i = 2; i < L.length; i += 2) i === 2 ? g.moveTo(L[i], L[i + 1]) : g.lineTo(L[i], L[i + 1]); };
+
+  // 1) High-res RGB splat canvas (<= 4096px)
+  const SS = 2.5, SW = Math.round(CALG.w * SS), SH = Math.round(CALG.h * SS);
+  const scv = calCanvas(SW, SH), sg = scv.getContext('2d');
+  sg.setTransform(SS, 0, 0, SS, -CALG.x0 * SS, -CALG.z0 * SS);
+  sg.fillStyle = '#000000'; sg.fillRect(CALG.x0, CALG.z0, CALG.w, CALG.h);
+
+  const pavedSurf = D.pavedSurf || [];
+  const lineSurf = D.lineSurf || [];
+  const surfCol = s => s === 'brick' ? '#ff0000' : s === 'asphalt' ? '#0000ff' : '#00ff00';
+
+  // Campus roads / streets / paths / plazas
+  sg.lineCap = 'round'; sg.lineJoin = 'round';
+  D.paved.forEach((r, idx) => { sg.fillStyle = surfCol(pavedSurf[idx]); poly(sg, calPairs(r)); sg.fill(); });
+  D.lines.forEach((L, idx) => {
+    if (L[1] !== 0) return;
+    sg.strokeStyle = surfCol(lineSurf[idx] || 'concrete');
+    sg.lineWidth = L[0];
+    line(sg, L); sg.stroke();
+  });
+  D.lines.forEach((L, idx) => {
+    if (L[1] !== 1) return;
+    sg.strokeStyle = surfCol(lineSurf[idx] || 'asphalt');
+    sg.lineWidth = L[0];
+    line(sg, L); sg.stroke();
+  });
+  // City streets with clean concrete sidewalks bordering the asphalt
+  D.lines.forEach(L => {
+    if (L[1] !== 2) return;
+    sg.strokeStyle = '#00ff00'; sg.lineWidth = L[0] + 3.2; line(sg, L); sg.stroke();
+  });
+  D.lines.forEach(L => {
+    if (L[1] !== 2) return;
+    sg.strokeStyle = '#0000ff'; sg.lineWidth = L[0]; line(sg, L); sg.stroke();
+  });
+  // Building gravel/concrete foundation pads
+  sg.fillStyle = '#00ff00';
+  D.b.forEach(b => { poly(sg, calPairs(b.o)); sg.fill(); });
+  for (const k in D.m) { poly(sg, calPairs(D.m[k].o)); sg.fill(); }
+
+  const splatTex = new THREE.CanvasTexture(scv);
+  splatTex.wrapS = splatTex.wrapT = THREE.ClampToEdgeWrapping;
+  splatTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+
+  // 2) Biome tint + road lane lines canvas (1 px/m)
+  const tcv = calCanvas(CALG.w, CALG.h), tg = tcv.getContext('2d');
+  tg.setTransform(1, 0, 0, 1, -CALG.x0, -CALG.z0);
+  tg.fillStyle = 'rgba(136,148,96,0)'; tg.fillRect(CALG.x0, CALG.z0, CALG.w, CALG.h);
+  tg.fillStyle = 'rgba(128,142,92,0)'; // base green
+  tg.clearRect(CALG.x0, CALG.z0, CALG.w, CALG.h);
+  tg.fillStyle = '#8b9962'; tg.fillRect(CALG.x0, CALG.z0, CALG.w, CALG.h);
+  tg.fillStyle = '#92b66c'; D.lawn.forEach(r => { poly(tg, calPairs(r)); tg.fill(); });
+  tg.fillStyle = '#738c52'; D.park.forEach(r => { poly(tg, calPairs(r)); tg.fill(); });
+  tg.fillStyle = '#475938'; D.wood.forEach(r => { poly(tg, calPairs(r)); tg.fill(); });
+
+  // Double yellow centerlines on major city streets (rgba alpha > 0 blends onto asphalt)
+  tg.lineCap = 'butt'; tg.lineJoin = 'round';
+  for (const L of D.lines) {
+    if (L[1] !== 2 || L[0] < 9.5) continue;
+    tg.strokeStyle = 'rgba(215,175,65,0.78)';
+    tg.lineWidth = 0.55;
+    line(tg, L); tg.stroke();
   }
-  g.fillStyle = C.pad;
-  D.b.forEach(b => { poly(calPairs(b.o)); g.fill(); });
-  for (const k in D.m) { poly(calPairs(D.m[k].o)); g.fill(); }
-  const tex = calTex(cv, false);
-  CAL_STATE.groundCanvas = cv;
+  const tintTex = calTex(tcv, false);
+
+  // 3) Clean cartographic map canvas for the minimap & full campus map (exDrawMap)
+  const MS = 2, MW = CALG.w * MS, MH = CALG.h * MS;
+  const mcv = calCanvas(MW, MH), mg = mcv.getContext('2d');
+  mg.setTransform(MS, 0, 0, MS, -CALG.x0 * MS, -CALG.z0 * MS);
+  mg.fillStyle = '#68754a'; mg.fillRect(CALG.x0, CALG.z0, CALG.w, CALG.h);
+  mg.fillStyle = '#5ca042'; D.lawn.forEach(r => { poly(mg, calPairs(r)); mg.fill(); });
+  mg.fillStyle = '#33522b'; D.wood.forEach(r => { poly(mg, calPairs(r)); mg.fill(); });
+  mg.fillStyle = '#52803c'; D.park.forEach(r => { poly(mg, calPairs(r)); mg.fill(); });
+  D.paved.forEach((r, idx) => {
+    mg.fillStyle = pavedSurf[idx] === 'brick' ? '#c26d58' : '#d2cdc2';
+    poly(mg, calPairs(r)); mg.fill();
+  });
+  mg.lineCap = 'round'; mg.lineJoin = 'round';
+  mg.strokeStyle = '#d4cfc2'; D.lines.forEach(L => { if (L[1] === 0) { mg.lineWidth = L[0]; line(mg, L); mg.stroke(); } });
+  mg.strokeStyle = '#66676b'; D.lines.forEach(L => { if (L[1] === 1) { mg.lineWidth = L[0]; line(mg, L); mg.stroke(); } });
+  mg.strokeStyle = '#3d3f45'; D.lines.forEach(L => { if (L[1] === 2) { mg.lineWidth = L[0]; line(mg, L); mg.stroke(); } });
+  for (const w of D.water) {
+    mg.fillStyle = mg.strokeStyle = '#2d758c';
+    if (w[0] === 'l') { mg.lineWidth = w[1]; line(mg, w); mg.stroke(); } else { poly(mg, calPairs(w)); mg.fill(); }
+  }
+  mg.fillStyle = '#8b8780';
+  D.b.forEach(b => { poly(mg, calPairs(b.o)); mg.fill(); });
+  for (const k in D.m) { poly(mg, calPairs(D.m[k].o)); mg.fill(); }
+  CAL_STATE.groundCanvas = mcv;
+  CAL_STATE.groundScale = MS;
+
   const real = typeof CAL_ELEV !== 'undefined' && CAL_ELEV && CAL_ELEV.h;
-  const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.94, polygonOffset: true, polygonOffsetFactor: real ? -2 : 3, polygonOffsetUnits: real ? -2 : 4 });
-  calDressGround(mat);
+  const mat = new THREE.MeshStandardMaterial({ map: splatTex, roughness: 0.94, polygonOffset: true, polygonOffsetFactor: real ? -2 : 3, polygonOffsetUnits: real ? -2 : 4 });
+  calDressGround(mat, tintTex);
   let mesh;
   if (real) {
     const nx = Math.max(1, Math.round(CALG.w / CAL_ELEV.cell)), nz = Math.max(1, Math.round(CALG.h / CAL_ELEV.cell));
@@ -602,6 +713,98 @@ function calGround(D) {
   mesh.receiveShadow = true;
   return mesh;
 }
+
+// ── open-air Strawberry Creek, bridges, athletic fields, tennis courts, and pools ──
+function calWaterAndFields(D, grp) {
+  const waterMat = new THREE.MeshStandardMaterial({
+    color: srgbCol(0x286b7d), roughness: 0.14, metalness: 0.22,
+    polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
+  });
+  const poolMat = new THREE.MeshStandardMaterial({
+    color: srgbCol(0x3ba6c9), roughness: 0.12, metalness: 0.15,
+    polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5,
+  });
+  const bankMat = new THREE.MeshStandardMaterial({ color: srgbCol(0x5a5042), roughness: 0.95 });
+
+  // Open-air Strawberry Creek ribbons & ponds
+  const wB = calBatch(), bB = calBatch(), pB = calBatch();
+  const bridges = (D.bridges || []).map(b => calPairs(b.pts));
+  const nearBridge = (x, z) => {
+    for (const seg of bridges) for (let i = 0; i + 1 < seg.length; i++) {
+      const ax = seg[i][0], az = seg[i][1], bx = seg[i + 1][0], bz = seg[i + 1][1];
+      const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
+      if (Math.hypot(x - (ax + dx * t), z - (az + dz * t)) < 3.5) return true;
+    }
+    return false;
+  };
+  const white = new THREE.Color(1, 1, 1);
+  for (const W of (D.water || [])) {
+    if (W[0] === 'l') {
+      const hw = (W[1] || 3) * 0.48;
+      for (let i = 2; i + 3 < W.length; i += 2) {
+        const ax = W[i], az = W[i + 1], bx = W[i + 2], bz = W[i + 3];
+        const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz);
+        if (L < 0.2) continue;
+        const nx = -dz / L, nz = dx / L;
+        const steps = Math.max(1, Math.ceil(L / 3));
+        for (let s = 0; s < steps; s++) {
+          const x0 = ax + dx * s / steps, z0 = az + dz * s / steps;
+          const x1 = ax + dx * (s + 1) / steps, z1 = az + dz * (s + 1) / steps;
+          if (nearBridge((x0 + x1) / 2, (z0 + z1) / 2)) continue;
+          const y0 = calTerrainY(x0, z0) + 0.14, y1 = calTerrainY(x1, z1) + 0.14;
+          const aL = [x0 + nx * hw, y0, z0 + nz * hw], aR = [x0 - nx * hw, y0, z0 - nz * hw];
+          const bL = [x1 + nx * hw, y1, z1 + nz * hw], bR = [x1 - nx * hw, y1, z1 - nz * hw];
+          calTri(wB, aL, bL, bR, white); calTri(wB, aL, bR, aR, white);
+          const bw = hw + 0.9;
+          const kL = [x0 + nx * bw, y0 - 0.05, z0 + nz * bw], kR = [x0 - nx * bw, y0 - 0.05, z0 - nz * bw];
+          const mL = [x1 + nx * bw, y1 - 0.05, z1 + nz * bw], mR = [x1 - nx * bw, y1 - 0.05, z1 - nz * bw];
+          calTri(bB, kL, mL, aL, white); calTri(bB, aL, mL, bL, white);
+          calTri(bB, aR, bR, mR, white); calTri(bB, aR, mR, kR, white);
+        }
+      }
+    } else {
+      const ring = calPairs(W);
+      const y = calFootY(ring) + 0.24;
+      calCap(pB, ring, [], y, white, true, 6);
+    }
+  }
+  if (bB.p.length) grp.add(calMesh(bB, bankMat, false));
+  if (wB.p.length) grp.add(calMesh(wB, waterMat, false));
+  if (pB.p.length) grp.add(calMesh(pB, poolMat, false));
+
+  // Bridges over Strawberry Creek
+  const brB = calBatch(), brCol = srgbCol(0xcbc4b5);
+  for (const br of (D.bridges || [])) {
+    const pts = calPairs(br.pts), hw = Math.max(1.8, (br.w || 3.5) * 0.52);
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const [ax, az] = pts[i], [bx, bz] = pts[i + 1];
+      const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz);
+      if (L < 0.4) continue;
+      const nx = -dz / L, nz = dx / L;
+      const y0 = calTerrainY(ax, az) + 0.28, y1 = calTerrainY(bx, bz) + 0.28;
+      const aL = [ax + nx * hw, y0, az + nz * hw], aR = [ax - nx * hw, y0, az - nz * hw];
+      const bL = [bx + nx * hw, y1, bz + nz * hw], bR = [bx - nx * hw, y1, bz - nz * hw];
+      calTri(brB, aL, bL, bR, brCol); calTri(brB, aL, bR, aR, brCol);
+    }
+  }
+  if (brB.p.length) grp.add(calMesh(brB, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 })));
+
+  // Athletic fields, tracks, courts
+  const pitchColors = { turf: 0x3b7d34, baseball: 0x458038, track: 0xa24d3b, tennis: 0x2e5e4e, court: 0x5c6d7a };
+  const pitchB = calBatch();
+  for (const p of (D.pitches || [])) {
+    if (p.k === 'pool') continue;
+    const ring = calPairs(p.o);
+    const col = srgbCol(pitchColors[p.k] || 0x457d38);
+    const lift = p.k === 'track' ? 0.14 : 0.17;
+    calCap(pitchB, ring, [], (x, z) => calTerrainY(x, z) + lift, col, true, 12);
+  }
+  if (pitchB.p.length) grp.add(calMesh(pitchB, new THREE.MeshStandardMaterial({
+    vertexColors: true, roughness: 0.92, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
+  }), false));
+}
+
 // Bare-earth mesh for the hills around campus. The painted campus drape sits on top of it.
 function calDemMesh() {
   const E = (typeof CAL_ELEV !== 'undefined') ? CAL_ELEV : null;
@@ -630,21 +833,24 @@ function calDemMesh() {
   return m;
 }
 
-// ── generic campus buildings ──
+// ── generic & multi-part campus buildings ──
 function calStyleOf(b, h) {
+  if (b.mat && CAL_FACADE[b.mat]) return b.mat;
   const n = (b.n || '').toLowerCase();
   if (/dwinelle/.test(n)) return 'civic';
-  if (/evans|barrows|etcheverry|soda|cory|stanley|sutardja|moffitt|davis hall|hearst memorial mining/.test(n) || h >= 38) return 'concrete';
-  if (/south hall|wheeler|durant|kroeber|giannini|wellman|mulford|hilgard|california hall|faculty club|hearst gym|minor hall|stephen/.test(n)) return 'brick';
-  if (b.hip) return 'granite';
+  if (/faculty club|senior hall|north gate hall|anthony hall/.test(n)) return 'wood';
+  if (/evans|wurster|barrows|social sciences|etcheverry|soda|cory|moffitt|davis hall|bampfa/.test(n) || h >= 36) return 'concrete';
+  if (/stanley|sutardja|li ka shing|chou|gateway/.test(n)) return 'glass';
+  if (/south hall|kroeber|mulford|hearst gym|minor hall/.test(n)) return 'brick';
+  if (/wheeler|durant|california hall|doe|hearst memorial mining|haviland|hilgard|giannini|wellman/.test(n) || b.hip) return 'granite';
   const k = Math.abs((Math.round((b.o[0] || 0) * 10) * 13 + Math.round((b.o[1] || 0) * 7)) | 0);
   if (h < 7) return (k & 1) ? 'brick' : 'stucco';
-  return ['stucco', 'brick', 'stucco', 'brick', 'concrete'][k % 5];
+  return ['stucco', 'brick', 'stucco', 'granite', 'concrete'][k % 5];
 }
 function calMeasuredH(ring, floor, osm, plane) {
   if (!plane) return Math.max(3.5, osm || 12);
   const c = calCentroid(ring);
-  return Math.max(3.5, Math.min(70, plane[0] + plane[1] * c[0] + plane[2] * c[1] - floor));
+  return Math.max(3.5, Math.min(90, plane[0] + plane[1] * c[0] + plane[2] * c[1] - floor));
 }
 function calEntry(B, ring, floor) {
   if (!ring.length) return;
@@ -690,30 +896,32 @@ function calBuildings(D, grp) {
     }
     return tiles[k];
   };
-  // Lidar supplies the height. The roof stays flat: a single tilted plane shears an L-shaped footprint into a wedge.
-  const addB = (ring, holes, h, style, parapet) => {
+
+  const addVolume = (ring, holes, floor, minH, h, style, parapet, withEntry = true) => {
     const [cx, cz] = calCentroid(ring), T = tile(cx, cz);
-    const floor = calFootY(ring.concat(...(holes || [])));
-    const cornice = h > 8 ? 0.62 : 0.3;
-    const baseH = Math.min(1.15, Math.max(0.55, h * 0.07));
-    const usable = Math.max(2.3, h - baseH - cornice);
-    const target = style === 'granite' ? 5.05 : style === 'civic' ? 4.2 : style === 'concrete' ? 3.4 : 3.65;
+    const bot = floor + minH;
+    const spanH = Math.max(2.5, h - minH);
+    const cornice = spanH > 8 ? 0.58 : 0.28;
+    const baseH = minH > 0 ? 0.35 : Math.min(1.15, Math.max(0.5, spanH * 0.07));
+    const usable = Math.max(2.2, spanH - baseH - cornice);
+    const target = style === 'granite' ? 4.8 : style === 'civic' ? 4.1 : style === 'concrete' ? 3.55 : style === 'glass' ? 3.65 : 3.6;
     const n = Math.max(1, Math.round(usable / target));
     const floorH = usable / n;
-    const y0 = floor + baseH, y1 = y0 + n * floorH, yTop = floor + h;
-    const jitter = 0.93 + (Math.abs(Math.round(cx * 9 + cz)) % 6) * 0.012;
+    const y0 = bot + baseH, y1 = y0 + n * floorH, yTop = floor + h;
+    const jitter = 0.92 + (Math.abs(Math.round(cx * 9 + cz)) % 7) * 0.012;
     const tint = new THREE.Color(jitter, jitter * 0.988, jitter * 0.96);
     const baseTint = tint.clone().multiplyScalar(style === 'concrete' ? 0.8 : 0.9);
     const skirt = baseTint.clone().multiplyScalar(0.72);
-    const lip = new THREE.Color(0.94, 0.91, 0.86);
-    const roofC = new THREE.Color(0.98, 0.97, 0.95);
-    const bay = 13.6;
+    const lip = new THREE.Color(0.93, 0.90, 0.85);
+    const roofC = new THREE.Color(0.96, 0.95, 0.93);
+    const bay = style === 'glass' ? 11.2 : 13.6;
     const shell = (hr, hole) => {
-      calWalls(T.base, hr, floor, y0, baseTint, hole, 2.4, Math.max(0.2, baseH), floor);
+      calWalls(T.base, hr, bot, y0, baseTint, hole, 2.4, Math.max(0.2, baseH), bot);
       calWalls(T[style], hr, y0, y1, tint, hole, bay, floorH, y0);
       calWalls(T.base, hr, y1, yTop, lip, hole, 2.4, Math.max(0.15, yTop - y1), y1);
     };
-    calWalls(T.base, ring, floor - 1.5, floor, skirt, false, 2.4, 1.5, floor - 1.5);
+    if (minH === 0) calWalls(T.base, ring, floor - 1.8, floor, skirt, false, 2.4, 1.8, floor - 1.8);
+    else calCap(T.base, ring, holes, bot, skirt, false, 3);
     shell(ring, false);
     (holes || []).forEach(hr => shell(hr, true));
     const whiteC = new THREE.Color(1, 1, 1);
@@ -728,32 +936,63 @@ function calBuildings(D, grp) {
       }
       calCap(T.roof, ring, holes, yTop, roofC);
     }
-    calEntry(T.door, ring, floor);
+    if (withEntry && minH === 0) calEntry(T.door, ring, floor);
     return yTop;
   };
+
+  const LANDMARK_SKIP = new Set([
+    'Martin Luther King Jr. Student Union',
+    'Dwinelle Hall',
+    'Social Sciences Building',
+    'Hearst Greek Theatre',
+  ]);
+
   D.b.forEach((b, i) => {
-    if (b.n === MLK_NAME || b.n === 'Dwinelle Hall' || b.n === 'Social Sciences Building' || (b.n && (b.n.indexOf('Chavez') >= 0 || /wheeler/i.test(b.n)))) return;
+    if (b.n && (LANDMARK_SKIP.has(b.n) || b.n.indexOf('Chavez') >= 0 || /wheeler/i.test(b.n))) return;
     const ring = calPairs(b.o), holes = (b.x || []).map(calPairs);
-    if (!b.n) {
-      const c = calCentroid(ring);
-      // Unnamed two-story wing in the notch in front of Social Sciences. The real facade is the white slab, not this brick block.
-      if (c[0] > -25 && c[0] < 5 && c[1] > 148 && c[1] < 172 && (b.h || 0) < 9) return;
-    }
     const plane = calRoofPlane(i);
     const floor = calFootY(ring.concat(...holes));
     const h = calMeasuredH(ring, floor, b.h, plane);
-    const hip = !!(b.hip && !plane);
     const style = calStyleOf(b, h);
-    const top = addB(ring, holes, h, style, !hip);
-    if (hip) calHipRoof(hipB, b.hip, top);
-    if (style === 'civic') calPlazaFront(grp, ring, top + 0.55);
+
+    if (b.parts && b.parts.length >= 2) {
+      // Multi-part building (Wurster Hall tower+wings, Physics North/South+dome, Li Ka Shing, etc.)
+      b.parts.forEach((p, pi) => {
+        const pring = calPairs(p.o), pholes = (p.x || []).map(calPairs);
+        const pStyle = p.mat && CAL_FACADE[p.mat] ? p.mat : style;
+        if (p.rs === 'dome') {
+          const [dx, dz] = calCentroid(pring);
+          let rx = 0; pring.forEach(q => { rx = Math.max(rx, Math.hypot(q[0] - dx, q[1] - dz)); });
+          const dome = new THREE.Mesh(
+            new THREE.SphereGeometry(Math.max(2.5, rx), 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.55),
+            new THREE.MeshStandardMaterial({ color: srgbCol(0xeeece6), roughness: 0.45, metalness: 0.15 })
+          );
+          dome.position.set(dx, floor + (p.mh || 12.8), dz);
+          dome.castShadow = true; grp.add(dome);
+          return;
+        }
+        addVolume(pring, pholes, floor, p.mh || 0, Math.max(3.2, p.h), pStyle, true, pi === 0);
+      });
+      return;
+    }
+
+    const hip = !!b.hip;
+    const top = addVolume(ring, holes, floor, 0, h, style, !hip, true);
+    if (hip) {
+      const isSlate = /south hall/i.test(b.n || '');
+      calHipRoof(hipB, b.hip, top, isSlate ? 0.58 : 0.48, isSlate ? 0x3b424c : 0xb4583a);
+    }
   });
-  for (const k of ['doe']) {
-    const m = D.m[k]; if (!m) continue;
-    const ring = calPairs(m.o);
-    const h = calMeasuredH(ring, calFootY(ring), k === 'sproul' ? 19 : m.h, calRoofPlane(k));
-    addB(ring, [], h, 'granite', true);
+
+  // Doe Memorial Library generic fallback shell (enhanced further by calDoeLibrary in campus-landmarks.js)
+  if (D.m.doe) {
+    const m = D.m.doe;
+    const ring = calPairs(m.o), holes = (m.x || []).map(calPairs);
+    const floor = calFootY(ring.concat(...holes));
+    const h = calMeasuredH(ring, floor, m.h || 22.5, calRoofPlane('doe'));
+    addVolume(ring, holes, floor, 0, h, 'granite', true, false);
   }
+
   for (const k in tiles) {
     const T = tiles[k];
     for (const s of Object.keys(CAL_FACADE)) if (T[s].p.length) grp.add(calMesh(T[s], facades[s]));
@@ -822,7 +1061,7 @@ function calPlazaFront(grp, ring, roofY) {
   G.add(calMesh(slope, new THREE.MeshStandardMaterial({ map: calTileTex(), vertexColors: true, roughness: 0.72, side: THREE.DoubleSide })));
   grp.add(G);
 }
-// red-tile hipped roof over a (rotated) rectangle: [cx, cz, w, l, angleDeg]
+// red-tile / slate hipped roof over a (rotated) rectangle: [cx, cz, w, l, angleDeg]
 function calHipRoof(B, hip, y, pitch = 0.5, hex = 0xb4583a) {
   const [cx, cz, w, l, ang] = hip, a = THREE.MathUtils.degToRad(ang), ca = Math.cos(a), sa = Math.sin(a);
   const hx = w / 2 + 0.6, hz = l / 2 + 0.6;
@@ -833,9 +1072,9 @@ function calHipRoof(B, hip, y, pitch = 0.5, hex = 0xb4583a) {
   if (hx >= hz) { r1 = P(-(hx - hz), y + rh, 0); r2 = P(hx - hz, y + rh, 0); }
   else { r1 = P(0, y + rh, -(hz - hx)); r2 = P(0, y + rh, hz - hx); }
   if (hx >= hz) {
-    calTri(B, c[0], c[1], r2, col); calTri(B, c[0], r2, r1, col);   // north slope
-    calTri(B, c[3], r2, c[2], col); calTri(B, c[3], r1, r2, col);   // south slope
-    calTri(B, c[0], r1, c[3], col); calTri(B, c[1], c[2], r2, col); // hips
+    calTri(B, c[0], c[1], r2, col); calTri(B, c[0], r2, r1, col);
+    calTri(B, c[3], r2, c[2], col); calTri(B, c[3], r1, r2, col);
+    calTri(B, c[0], r1, c[3], col); calTri(B, c[1], c[2], r2, col);
   } else {
     calTri(B, c[0], c[3], r2, col); calTri(B, c[0], r2, r1, col);
     calTri(B, c[1], r1, r2, col); calTri(B, c[1], r2, c[2], col);
@@ -862,7 +1101,6 @@ function calTextTex(text, w, h, bg, fg, font) {
   g.fillStyle = fg; g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, w / 2, h / 2 + h * 0.03);
   return calTex(cv, false);
 }
-
 
 // merge a static group's meshes into one mesh per material (far fewer draw calls)
 function calBake(group) {
