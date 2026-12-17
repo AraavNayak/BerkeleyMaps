@@ -1024,6 +1024,7 @@ function calBuildings(D, grp) {
     'Grimes Engineering Center',
     'C V Starr East Asian Library',
     'Zellerbach Hall',
+    'Eshleman Hall',
   ]);
 
   D.b.forEach((b, i) => {

@@ -1980,7 +1980,7 @@ function calHearstPond(grpOut) {
   const y = calTerrainY(x, z);
   const G = new THREE.Group();
   const stone = new THREE.MeshStandardMaterial({ color: srgbCol(0xe6e2d8), roughness: 0.7 });
-  const water = new THREE.MeshStandardMaterial({ color: srgbCol(0x6a7d72), roughness: 0.16, metalness: 0.28 });
+  const water = new THREE.MeshStandardMaterial({ map: calHearstWater(), roughness: 0.42, metalness: 0.02 });
   const R = 9.4;
   const rim = new THREE.Mesh(new THREE.TorusGeometry(R, 0.22, 8, 64), stone);
   rim.rotation.x = Math.PI / 2; rim.position.set(x, y + 0.28, z); G.add(rim);
@@ -2002,6 +2002,16 @@ function calHearstPond(grpOut) {
     G.add(t);
   }
   grpOut.add(G);
+}
+function calHearstWater() {
+  const s = 256, cv = calCanvas(s, s), g = cv.getContext('2d');
+  const gr = g.createRadialGradient(s * 0.5, s * 0.42, s * 0.05, s * 0.5, s * 0.5, s * 0.52);
+  gr.addColorStop(0, '#b9def2');
+  gr.addColorStop(0.45, '#2f86c4');
+  gr.addColorStop(1, '#1a6296');
+  g.fillStyle = gr;
+  g.fillRect(0, 0, s, s);
+  return calTex(cv, false);
 }
 // South front of Grimes: concrete podium, warm glass above it, and the deep roof that hangs over the plaza.
 function calGrimesFront(ring) {
@@ -2226,13 +2236,18 @@ function calZellBrickTex() {
   return { map: calTex(cv), lit: calTex(lc) };
 }
 function calZellGlassTex() {
-  const w = 640, h = 280, cv = calCanvas(w, h), g = cv.getContext('2d');
-  g.fillStyle = '#cfc8bc'; g.fillRect(0, 0, w, h);
-  const gr = g.createLinearGradient(0, 0, 0, h);
-  gr.addColorStop(0, '#f0d7a4'); gr.addColorStop(1, '#a86838');
-  g.fillStyle = gr;
-  const n = 7;
-  for (let i = 0; i < n; i++) g.fillRect(18 + i * (w / n), 16, w / n - 28, h - 32);
+  const w = 720, h = 320, cv = calCanvas(w, h), g = cv.getContext('2d');
+  g.fillStyle = '#d7d2c8'; g.fillRect(0, 0, w, h);
+  const n = 10;
+  for (let i = 0; i < n; i++) {
+    const x = 14 + i * (w / n);
+    const gr = g.createLinearGradient(0, 0, 0, h);
+    gr.addColorStop(0, '#d7e4ec'); gr.addColorStop(1, '#3a5564');
+    g.fillStyle = gr;
+    g.fillRect(x, 18, w / n - 24, h - 36);
+    g.strokeStyle = 'rgba(255,255,255,0.35)'; g.lineWidth = 2;
+    g.strokeRect(x, 18, w / n - 24, h - 36);
+  }
   return calTex(cv, false);
 }
 function calZellName() {
@@ -2266,26 +2281,189 @@ function calZellerbach(D, grpOut) {
     const dark = new THREE.MeshStandardMaterial({ color: srgbCol(0x2a2e32), roughness: 0.7 });
     const name = new THREE.MeshStandardMaterial({ map: calZellName(), roughness: 0.7 });
     const stone = new THREE.MeshStandardMaterial({ color: srgbCol(0xd5d0c6), roughness: 0.7 });
-    const gold = new THREE.MeshStandardMaterial({ color: srgbCol(0xc6a25a), metalness: 0.45, roughness: 0.4 });
-    const brickFace = new THREE.MeshStandardMaterial({ color: srgbCol(0x8a3d30), roughness: 0.78 });
+    const gold = new THREE.MeshStandardMaterial({ color: srgbCol(0xd4a84a), metalness: 0.4, roughness: 0.38 });
     const span = Math.min(face.L - 4, 36);
-    calFaceBox(face, span, 3.6, 0.35, dark, 0, 0.15, floor + 2.0, G);
-    calFaceBox(face, span, 4.2, 0.28, glass, 0, 0.32, floor + 6.2, G);
-    calFaceBox(face, 16, 0.62, 0.08, name, 0, 0.42, floor + 8.7, G);
-    calFaceBox(face, span + 1.5, 6.2, 0.55, brickFace, 0, 0.4, floor + 12.4, G);
-    const flags = [0xb33a3a, 0x3d7a45, 0xd4b15a, 0x3a6ea5, 0xc45a32];
+    const concFace = new THREE.MeshStandardMaterial({ color: srgbCol(0xd5d0c4), roughness: 0.78 });
+    calFaceBox(face, span, 5.2, 0.4, dark, 2, 0.12, floor + 3.4, G);
+    calFaceBox(face, span, 3.8, 0.3, glass, 2, 0.34, floor + 8.6, G);
+    calFaceBox(face, span + 1.2, 5.6, 0.5, concFace, 2, 0.42, floor + 13.4, G);
+    calFaceBox(face, 18, 0.7, 0.08, name, 4, 0.78, floor + 14.6, G);
+    const flags = [0xc0392b, 0xe6d48a, 0x2f8a45, 0xc0392b];
     flags.forEach((hex, i) => {
-      const along = (i - 2) * 4.2;
-      const p = calAlong(face, along, 0.5, top);
-      calCyl([p[0], top, p[2]], [p[0], top + 4.2, p[2]], 0.06, stone, G, 5);
-      calFaceBox(face, 0.08, 0.7, 1.3, new THREE.MeshStandardMaterial({ color: srgbCol(hex), roughness: 0.6 }), along, 1.15, top + 3.6, G);
+      const along = 2 + i * 4.4;
+      const p = calAlong(face, along, 0.4, top);
+      calCyl([p[0], top, p[2]], [p[0], top + 6.4, p[2]], 0.06, stone, G, 5);
+      calFaceBox(face, 0.08, 1.15, 1.8, new THREE.MeshStandardMaterial({ color: srgbCol(hex), roughness: 0.55, side: THREE.DoubleSide }), along, 1.35, top + 5.4, G);
     });
-    const bearA = -face.L / 2 + 8;
-    calFaceBox(face, 1.5, 2.3, 1.5, stone, bearA, 9, floor + 1.2, G);
-    calFaceBox(face, 1.15, 0.7, 0.7, gold, bearA, 9, floor + 2.7, G);
-    calFaceBox(face, 0.55, 0.4, 0.45, gold, bearA, 9.35, floor + 3.15, G);
+    const bearA = 8, bearO = 4.6;
+    const bp = calAlong(face, bearA, bearO, 0);
+    const by = calTerrainY(bp[0], bp[2]);
+    calFaceBox(face, 2.4, 0.4, 2.4, stone, bearA, bearO, by + 0.22, G);
+    calFaceBox(face, 1.55, 1.85, 1.55, stone, bearA, bearO, by + 1.35, G);
+    calFaceBox(face, 2.05, 0.28, 2.05, stone, bearA, bearO, by + 2.4, G);
+    calFaceBox(face, 1.85, 0.72, 0.78, gold, bearA, bearO, by + 3.05, G);
+    calFaceBox(face, 0.62, 0.55, 0.62, gold, bearA + 0.95, bearO + 0.15, by + 3.35, G);
+    calFaceBox(face, 0.28, 0.22, 0.36, gold, bearA + 1.35, bearO + 0.15, by + 3.15, G);
+    for (const a of [-0.55, 0.4]) {
+      calFaceBox(face, 0.24, 0.5, 0.24, gold, bearA + a, bearO - 0.22, by + 2.55, G);
+      calFaceBox(face, 0.24, 0.5, 0.24, gold, bearA + a, bearO + 0.22, by + 2.55, G);
+    }
   }
   grpOut.add(calBake(G));
+}
+// Eshleman Hall, southeast corner off Bancroft: tan panels, ribbon glass,
+// louver floors, and a columned corner with a roof screen.
+function calEshlemanBand(kind) {
+  const px = 128, cv = calCanvas(px, px), g = cv.getContext('2d');
+  g.fillStyle = '#e4d5bf'; g.fillRect(0, 0, px, px);
+  g.fillStyle = '#f6eee2'; g.fillRect(0, 0, px, 22);
+  g.fillStyle = '#b9a68a'; g.fillRect(0, 22, px, 8);
+  if (kind === 'glass') {
+    const gr = g.createLinearGradient(0, 36, 0, 92);
+    gr.addColorStop(0, '#c5d6e0'); gr.addColorStop(1, '#35566a');
+    g.fillStyle = gr; g.fillRect(8, 38, px - 16, 52);
+    g.strokeStyle = 'rgba(255,255,255,0.75)'; g.lineWidth = 2;
+    for (let m = 1; m < 4; m++) {
+      const x = 8 + (px - 16) * m / 4;
+      g.beginPath(); g.moveTo(x, 38); g.lineTo(x, 90); g.stroke();
+    }
+  } else if (kind === 'louver') {
+    g.fillStyle = '#cbbda6'; g.fillRect(4, 36, px - 8, 78);
+    g.fillStyle = '#6e5e4c';
+    for (let y = 40; y < 110; y += 7) g.fillRect(4, y, px - 8, 3);
+  } else {
+    g.fillStyle = '#d2c2aa'; g.fillRect(0, 36, px, px - 36);
+    const gr = g.createLinearGradient(0, 86, 0, 120);
+    gr.addColorStop(0, '#b7ceda'); gr.addColorStop(1, '#314e5e');
+    g.fillStyle = gr; g.fillRect(14, 86, px - 28, 30);
+  }
+  const lc = calCanvas(px, px), l = lc.getContext('2d');
+  l.fillStyle = '#000'; l.fillRect(0, 0, px, px);
+  if (kind === 'glass') { l.fillStyle = '#ffd7a4'; l.fillRect(18, 48, 34, 28); }
+  return { map: calTex(cv), lit: calTex(lc) };
+}
+function calEshlemanGlass() {
+  const px = 128, cv = calCanvas(px, 256), g = cv.getContext('2d');
+  const gr = g.createLinearGradient(0, 0, 0, 256);
+  gr.addColorStop(0, '#d5e4ec'); gr.addColorStop(1, '#2f5164');
+  g.fillStyle = gr; g.fillRect(0, 0, px, 256);
+  g.strokeStyle = '#efe6d8'; g.lineWidth = 6;
+  g.strokeRect(3, 3, px - 6, 256 - 6);
+  for (let y = 64; y < 256; y += 64) {
+    g.beginPath(); g.moveTo(0, y); g.lineTo(px, y); g.stroke();
+  }
+  g.lineWidth = 3;
+  for (let x = 32; x < px; x += 32) {
+    g.beginPath(); g.moveTo(x, 0); g.lineTo(x, 256); g.stroke();
+  }
+  return calTex(cv);
+}
+function calEshlemanFaces(ring) {
+  const south = [];
+  let east = null, cornerSouth = null;
+  for (let i = 0; i < ring.length; i++) {
+    const e = calEdgeOut(ring, ring[i], ring[(i + 1) % ring.length]);
+    if (e.nz > 0.85 && e.L > 6) {
+      south.push(e);
+      if (!cornerSouth || e.mx > cornerSouth.mx) cornerSouth = e;
+    }
+    if (e.nx > 0.9 && e.L > 8 && (!east || e.mz > east.mz)) east = e;
+  }
+  return { south, east, cornerSouth };
+}
+function calEshleman(D, grpOut) {
+  const b = D.b.find(x => x.n === 'Eshleman Hall');
+  if (!b) return;
+  const ring = calPairs(b.o);
+  const floor = calFootY(ring);
+  const story = 3.3, baseH = 4.2, floors = 4;
+  const top = floor + baseH + floors * story;
+  const G = new THREE.Group();
+  const white = new THREE.Color(1, 1, 1);
+  const base = calBatch();
+  calWalls(base, ring, floor, floor + baseH, white, false, 6.4, baseH, floor);
+  G.add(calMesh(base, calWinMat(calEshlemanBand('base'), { roughness: 0.78 })));
+  const kinds = ['glass', 'louver', 'glass', 'glass'];
+  kinds.forEach((kind, f) => {
+    const y0 = floor + baseH + f * story;
+    const band = calBatch();
+    calWalls(band, ring, y0, y0 + story, white, false, 6.4, story, y0);
+    G.add(calMesh(band, calWinMat(calEshlemanBand(kind), { roughness: kind === 'louver' ? 0.72 : 0.55 })));
+  });
+  const roof = calBatch();
+  calCap(roof, ring, [], top, srgbCol(0xd9d0c4));
+  G.add(calMesh(roof, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86 })));
+  const { south, east, cornerSouth } = calEshlemanFaces(ring);
+  const slab = new THREE.MeshStandardMaterial({ color: srgbCol(0xefe6d8), roughness: 0.62 });
+  const orange = new THREE.MeshStandardMaterial({ color: srgbCol(0xe06a32), roughness: 0.55 });
+  const glass = new THREE.MeshStandardMaterial({ map: calEshlemanGlass(), roughness: 0.2, metalness: 0.28 });
+  const dark = new THREE.MeshStandardMaterial({ color: srgbCol(0x2c3338), roughness: 0.55 });
+  const screen = new THREE.MeshStandardMaterial({ color: srgbCol(0xddd2c2), roughness: 0.7 });
+  const column = new THREE.MeshStandardMaterial({ color: srgbCol(0x9aa19e), roughness: 0.62 });
+  south.forEach(e => {
+    for (let f = 0; f < floors; f++) {
+      const y = floor + baseH + f * story + 0.16;
+      calFaceBox(e, e.L - 0.3, 0.22, 0.85, slab, 0, 0.5, y, G);
+    }
+    calFaceBox(e, e.L - 0.2, 0.28, 1.05, slab, 0, 0.6, top - 0.1, G);
+  });
+  if (east && cornerSouth) {
+    const cornerA = -east.L / 2;
+    calFaceBox(east, east.L - 0.6, 3.5, 0.2, dark, 0, 0.08, floor + 1.9, G);
+    calFaceBox(east, 5.4, 2.8, 0.12, glass, cornerA + 4.4, 0.22, floor + 1.65, G);
+    for (let i = 0; i < 4; i++) {
+      const along = cornerA + 1.6 + i * 3.6;
+      const p = calAlong(east, along, 2.35, floor);
+      calCyl([p[0], floor, p[2]], [p[0], floor + baseH - 0.05, p[2]], 0.48, column, G, 12);
+    }
+    calFaceBox(east, east.L - 0.3, 0.48, 2.7, slab, 0, 1.25, floor + baseH - 0.02, G);
+    calFaceBox(east, east.L - 0.3, 0.32, 0.4, orange, 0, 2.5, floor + baseH - 0.32, G);
+    const glassH = top + story - (floor + baseH) - 0.5;
+    calFaceBox(east, east.L - 0.8, glassH, 0.24, glass, 0, 0.28, floor + baseH + glassH / 2, G);
+    for (let f = 0; f < floors; f++) {
+      const y = floor + baseH + f * story + 0.14;
+      calFaceBox(east, east.L - 0.4, 0.22, 0.85, slab, 0, 0.55, y, G);
+    }
+    calFaceBox(east, 6.4, 2.3, 3.2, screen, cornerA + 4.2, -1.15, top + story + 1.2, G);
+    const vent = calAlong(east, cornerA + 2.4, 0.6, top + story);
+    calCyl([vent[0], top + story, vent[2]], [vent[0], top + story + 5.2, vent[2]], 0.46, screen, G, 10);
+    const sA = cornerSouth.L / 2;
+    calFaceBox(cornerSouth, 13, 3.5, 0.18, dark, sA - 6.8, 0.08, floor + 1.9, G);
+    for (let i = 0; i < 4; i++) {
+      const along = sA - 1.6 - i * 3.3;
+      const p = calAlong(cornerSouth, along, 2.2, floor);
+      calCyl([p[0], floor, p[2]], [p[0], floor + baseH - 0.05, p[2]], 0.46, column, G, 12);
+    }
+    calFaceBox(cornerSouth, 13.5, 0.46, 2.5, slab, sA - 6.8, 1.15, floor + baseH - 0.02, G);
+    calFaceBox(cornerSouth, 13.5, 0.32, 0.4, orange, sA - 6.8, 2.3, floor + baseH - 0.32, G);
+    calFaceBox(cornerSouth, 7.2, 2.8, 0.12, glass, sA - 5.2, 0.2, floor + 1.65, G);
+  }
+  const plaza = new THREE.MeshStandardMaterial({ map: calEshlemanPlazaTex(), roughness: 0.32, metalness: 0.08 });
+  for (let i = 0; i < ring.length; i++) {
+    const e = calEdgeOut(ring, ring[i], ring[(i + 1) % ring.length]);
+    if (e.nz > -0.85 || e.L < 6) continue;
+    calFaceBox(e, e.L - 0.2, top - floor - 0.35, 0.3, plaza, 0, 0.24, floor + (top - floor) * 0.5, G);
+    calFaceBox(e, e.L + 0.5, 0.62, 1.8, slab, 0, 0.9, top - 0.12, G);
+  }
+  grpOut.add(calBake(G));
+}
+function calEshlemanPlazaTex() {
+  const w = 320, h = 640, cv = calCanvas(w, h), g = cv.getContext('2d');
+  g.fillStyle = '#e6d8c4'; g.fillRect(0, 0, w, h);
+  const bands = [[28, 188], [214, 360], [388, 528], [552, 618]];
+  bands.forEach(([y0, y1], i) => {
+    const gr = g.createLinearGradient(0, y0, 0, y1);
+    gr.addColorStop(0, '#e8f2f6'); gr.addColorStop(0.4, '#8eb0c2'); gr.addColorStop(1, '#34566a');
+    g.fillStyle = gr;
+    const inset = i === bands.length - 1 ? 22 : 12;
+    g.fillRect(inset, y0, w - inset * 2, y1 - y0);
+    g.strokeStyle = 'rgba(255,255,255,0.4)'; g.lineWidth = 2;
+    for (let c = 1; c < 7; c++) {
+      const x = inset + (w - inset * 2) * c / 7;
+      g.beginPath(); g.moveTo(x, y0); g.lineTo(x, y1); g.stroke();
+    }
+  });
+  return calTex(cv, false);
 }
 function calHaasStripe() {
   const cv = calCanvas(64, 256), g = cv.getContext('2d');

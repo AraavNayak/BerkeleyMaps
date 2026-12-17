@@ -393,6 +393,7 @@ function buildCampus() {
   calGrimes(D, grp);
   calEastAsian(D, grp);
   calZellerbach(D, grp);
+  calEshleman(D, grp);
   calMlkPlaza(grp);
   calChavez(D, grp);
   calGBC(D, grp);
