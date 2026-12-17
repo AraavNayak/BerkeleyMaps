@@ -75,11 +75,51 @@ function calGateFrame(gx, gz) {
     local(x, z) { const dx = x - gx, dz = z - gz; return [c * dx - s * dz, s * dx + c * dz]; },
   };
 }
-// Gray Bancroft road, and the brick-then-gray walk north of it.
+// Keep lidar blobs off the designed plazas. Lower Sproul gets its own pollarded planes.
 function calSproulClear(x, z) {
   if (x > -180 && x < -25 && z > 320 && z < 460) return true;
   if (x > -160 && x < -70 && z > 84 && z < 338) return true;
+  if (x > -236 && x < -168 && z > 248 && z < 330) return true;
+  if (x > -190 && x < -118 && z > 242 && z < 275) return true;
   return false;
+}
+// London planes on Lower Sproul: a straight trunk, a pollard head, and a compact crown,
+// each in a concrete planter. A few globe lamps between the rows.
+function calPlazaTrees(grp) {
+  const spots = [];
+  for (let z = 268; z <= 308; z += 13) {
+    for (const x of [-222, -204]) {
+      if (calHeightAt(x, z) > 0) continue;
+      spots.push([x, z]);
+    }
+  }
+  const bark = new THREE.MeshStandardMaterial({ color: srgbCol(0x6a5140), roughness: 0.92 });
+  const leaf = new THREE.MeshStandardMaterial({ color: srgbCol(0x3c6b32), roughness: 0.86 });
+  const planter = new THREE.MeshStandardMaterial({ color: srgbCol(0xd4cfc4), roughness: 0.84 });
+  const pole = new THREE.MeshStandardMaterial({ color: srgbCol(0x242824), metalness: 0.35, roughness: 0.42 });
+  const globe = new THREE.MeshStandardMaterial({ color: 0xfff4dd, emissive: 0xffe2a8, emissiveIntensity: 0.4, roughness: 0.28 });
+  CAL_STATE.glowMats.push(globe);
+  for (const [x, z] of spots) {
+    const y = calTerrainY(x, z);
+    const pot = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.2, 0.5, 14), planter);
+    pot.position.set(x, y + 0.26, z); pot.castShadow = true; grp.add(pot);
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.26, 3.3, 8), bark);
+    trunk.position.set(x, y + 2.05, z); trunk.castShadow = true; grp.add(trunk);
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.34, 10, 8), bark);
+    knob.position.set(x, y + 3.75, z); grp.add(knob);
+    const crown = new THREE.Mesh(new THREE.SphereGeometry(1.45, 16, 12), leaf);
+    crown.scale.set(1.2, 0.7, 1.2);
+    crown.position.set(x, y + 4.95, z); crown.castShadow = true; grp.add(crown);
+  }
+  for (let z = 274; z <= 304; z += 15) {
+    const x = -213;
+    if (calHeightAt(x, z) > 0) continue;
+    const y = calTerrainY(x, z);
+    const p = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 3.5, 8), pole);
+    p.position.set(x, y + 1.75, z); grp.add(p);
+    const g = new THREE.Mesh(new THREE.SphereGeometry(0.26, 12, 10), globe);
+    g.position.set(x, y + 3.65, z); grp.add(g);
+  }
 }
 // Walkway through the arch, and the east redwood bank that calSatherTrees plants itself.
 function calSatherReserved(x, z) {
@@ -154,6 +194,7 @@ function calTrees(D, grp) {
   const plant = (x, z, h) => {
     if (calHeightAt(x, z) > 0 || calClassAt(x, z).hard || calSatherReserved(x, z) || calDwinelleForecourt(x, z)) return;
     if (openPlaza(x, z) || nearHero(x, z) || calSproulClear(x, z)) return;
+    if (x > -42 && x < -6 && z > -252 && z < -216) return;
     const n = Math.abs((Math.round(x) * 13 + Math.round(z) * 7) | 0);
     if (h < 4.8) put('bush', x, z, h, 2.4);
     else if (n % 3 === 0) put('spread', x, z, Math.min(h, 18), 9.2);
@@ -163,7 +204,7 @@ function calTrees(D, grp) {
   if (lidar) {
     for (const t of CAL_LIDAR.trees) plant(t[0], t[1], t[2]);
   } else {
-    const ok = (x, z) => calHeightAt(x, z) === 0 && !calClassAt(x, z).hard && !calSatherReserved(x, z) && !openPlaza(x, z) && !calDwinelleForecourt(x, z) && !calSproulClear(x, z);
+    const ok = (x, z) => calHeightAt(x, z) === 0 && !calClassAt(x, z).hard && !calSatherReserved(x, z) && !openPlaza(x, z) && !calDwinelleForecourt(x, z) && !calSproulClear(x, z) && !(x > -42 && x < -6 && z > -252 && z < -216);
     for (const t of D.trees) if (ok(t[0], t[1])) plant(t[0], t[1], 8 + R() * 6);
     for (let k = 0; k < 60000 && bins.round.length + bins.spread.length < 2600; k++) {
       const x = CALG.x0 + R() * CALG.w, z = CALG.z0 + R() * CALG.h;
@@ -302,16 +343,17 @@ function calHillMarks(D, grp) {
   C.matrix.makeBasis(right2, up, nrm).setPosition(bx, by + 0.6, bz);
   CAL_STATE.glowMats.push(C.material);
   grp.add(C);
-  // Memorial Stadium: a sloped bowl of stands around the field
-  const st = D.stadium.slice().sort((a, b) => b.length - a.length)[0];
-  if (st) {
+  // Edwards stays a simple bowl. Memorial gets the west colonnade, Cal field, and press box.
+  (D.stadium || []).forEach((st, i) => {
+    const name = (D.stadiumNames && D.stadiumNames[i]) || '';
+    if (/memorial/i.test(name)) { calMemorialStadium(st, grp); return; }
     const outer = calPairs(st), [cx, cz] = calCentroid(outer);
     const inner = outer.map(p => [cx + (p[0] - cx) * 0.62, cz + (p[1] - cz) * 0.62]);
     const B = calBatch(), concrete = srgbCol(0xcfc8bb), seats = srgbCol(0x7d8796);
-    calWalls(B, outer, 0, 20, concrete, false, 6, 6);
-    for (let i = 0; i < outer.length; i++) {
-      const j = (i + 1) % outer.length;
-      const o1 = [outer[i][0], 20, outer[i][1]], o2 = [outer[j][0], 20, outer[j][1]], i1 = [inner[i][0], 1.2, inner[i][1]], i2 = [inner[j][0], 1.2, inner[j][1]];
+    calWalls(B, outer, 0, 16, concrete, false, 6, 6);
+    for (let k = 0; k < outer.length; k++) {
+      const j = (k + 1) % outer.length;
+      const o1 = [outer[k][0], 16, outer[k][1]], o2 = [outer[j][0], 16, outer[j][1]], i1 = [inner[k][0], 1.2, inner[k][1]], i2 = [inner[j][0], 1.2, inner[j][1]];
       calTri(B, o1, o2, i2, seats); calTri(B, o1, i2, i1, seats);
     }
     calCap(B, inner, [], 0.3, srgbCol(0x4f8f3a));
@@ -319,36 +361,47 @@ function calHillMarks(D, grp) {
     bowl.position.y = calFootY(outer);
     bowl.add(calMesh(B, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide })));
     grp.add(bowl);
-  }
+  });
 }
 
 function buildCampus() {
   const D = CAL_DATA, grp = new THREE.Group();
-  const chavez = D.b.find(x => x.n && x.n.indexOf('Chavez') >= 0);
-  if (chavez && !chavez._moved) {
-    chavez._moved = 1;
-    for (let i = 0; i < chavez.o.length; i += 2) chavez.o[i] -= 22;
-    (chavez.x || []).forEach(h => { for (let i = 0; i < h.length; i += 2) h[i] -= 22; });
-  }
   calElevInit();
   calLiftPlaza();
+  calCarveCreek(D);
   calAnalysis(D);
   const dem = calDemMesh(); if (dem) grp.add(dem);
   grp.add(calGround(D));
+  calWaterAndFields(D, grp);
   calBuildings(D, grp);
   calCampanile(D.m.campanile, grp);
+  calEsplanade(D.m.campanile, grp);
+  calDoeLibrary(D, grp);
   calColonnade(D.m.doe.col, { h: 13.5, off: 3.2, every: 3.6 }, grp);
-  calSproulHall(grp);
+  calSproulHall(D, grp);
+  calDeckSteps(grp);
+  calLudwig(grp);
   calDwinelle(D, grp);
   calWheeler(D, grp);
   calSocialSciences(D, grp);
   calMLK(D, grp);
+  calRSF(D, grp);
+  calHaas(D, grp);
+  calBlackwell(D, grp);
+  calHearstMining(D, grp);
+  calHearstPond(grp);
+  calGrimes(D, grp);
+  calEastAsian(D, grp);
+  calZellerbach(D, grp);
+  calMlkPlaza(grp);
   calChavez(D, grp);
-  calGBC(grp);
+  calGBC(D, grp);
+  calGreekTheatre(D, grp);
   calUAB(D.m.uab, grp);
   calGateway(D.m.gateway, grp);
   calSatherGate(D, grp);
   calTrees(D, grp);
+  calPlazaTrees(grp);
   calSatherTrees(D, grp);
   calDwinellePlaza(D, grp);
   calLamps(D, grp);

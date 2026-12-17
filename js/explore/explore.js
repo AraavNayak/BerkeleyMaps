@@ -275,7 +275,9 @@ function exBlocked(x, z) {
     if (x < E.x0 + 8 || z < E.z0 + 8 || x > E.x0 + (E.cols - 1) * E.cell - 8 || z > E.z0 + (E.rows - 1) * E.cell - 8) return true;
   } else if (x < CALG.x0 + 5 || z < CALG.z0 + 5 || z > CALG.z0 + CALG.h - 5 || x > 2800 || z < -1900 || z > 1600) return true;
   const r = 0.35;
-  return calHeightAt(x + r, z) > 0 || calHeightAt(x - r, z) > 0 || calHeightAt(x, z + r) > 0 || calHeightAt(x, z - r) > 0;
+  const roof = Math.max(calHeightAt(x + r, z), calHeightAt(x - r, z), calHeightAt(x, z + r), calHeightAt(x, z - r));
+  if ((EX.lift || 0) > roof + 0.8) return false;
+  return roof > 0;
 }
 function exTeleport(x, z, yaw) {
   // step out of any building the point lands in
@@ -557,7 +559,7 @@ function exUI() {
   if (EX.bigMap) exDrawMap(document.getElementById('ex-bigmap'), true);
 }
 function exDrawMap(cv, big) {
-  const g = cv.getContext('2d'), W = cv.width, H = cv.height, src = CAL_STATE.groundCanvas, S = 3;
+  const g = cv.getContext('2d'), W = cv.width, H = cv.height, src = CAL_STATE.groundCanvas, S = CAL_STATE.groundScale || 2;
   // small map: 260 m around you; big map: the whole campus
   const span = big ? CALG.w : 260, sc = W / span;
   const ox = big ? CALG.x0 : EX.pos.x - span / 2, oz = big ? CALG.z0 + (CALG.h - H / sc) / 2 : EX.pos.z - (H / sc) / 2;
@@ -600,6 +602,28 @@ function exLocate() {
   }, e => { res.textContent = e.code === 1 ? 'Location permission was denied.' : 'Couldn’t get your location.'; }, { enableHighAccuracy: true, timeout: 12000 });
 }
 
+// ── copy the spot you're standing, and the way you're facing, for debugging ──
+function exCopyLocation() {
+  const yaw = EX.camYaw, pitch = EX.camPitch;
+  const bearing = (Math.atan2(Math.sin(yaw), -Math.cos(yaw)) * 180 / Math.PI + 360) % 360;
+  const face = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(bearing / 45) % 8];
+  const text = `x=${EX.pos.x.toFixed(1)} z=${EX.pos.z.toFixed(1)} lift=${(EX.lift || 0).toFixed(1)} facing=${face} ${bearing.toFixed(0)} yaw=${yaw.toFixed(3)} pitch=${pitch.toFixed(3)}`;
+  const show = () => {
+    const res = document.getElementById('ex-result');
+    if (res) res.textContent = text;
+    showBanner('Location copied', 1.4);
+  };
+  const fallback = () => {
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.left = '-9999px';
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); } catch (e) {}
+    ta.remove(); show();
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(show, fallback);
+  else fallback();
+}
+
 // ── setup ──
 function startExplore() {
   gameState = 'explore';
@@ -618,6 +642,7 @@ function startExplore() {
     <input id="ex-to" class="ex-in" list="ex-places" placeholder="To: e.g. Evans, Wheeler, MLK…" autocomplete="off">
     <div class="ex-row"><button id="ex-go" class="ex-btn primary">DIRECTIONS</button><button id="ex-loc" class="ex-btn">📍 LOCATE ME</button></div>
     <div class="ex-row"><button id="ex-scoot" class="ex-btn">🛴 HOP ON A SCOOTER (F)</button></div>
+    <div class="ex-row"><button id="ex-copy" class="ex-btn">COPY LOCATION INFO</button></div>
     <div id="ex-result"></div>
     <div class="ex-row" id="ex-actions" style="display:none"><button id="ex-preview" class="ex-btn">▶ PREVIEW</button><button id="ex-walk" class="ex-btn">🚶 WALK ME THERE</button><button id="ex-clear" class="ex-btn">✕</button></div>
     <datalist id="ex-places"></datalist>
@@ -639,6 +664,7 @@ function startExplore() {
   document.getElementById('ex-go').onclick = exDirections;
   document.getElementById('ex-loc').onclick = exLocate;
   document.getElementById('ex-scoot').onclick = e => { exToggleScooter(); e.target.blur(); };
+  document.getElementById('ex-copy').onclick = e => { exCopyLocation(); e.target.blur(); };
   document.getElementById('ex-preview').onclick = exStartPreview;
   document.getElementById('ex-walk').onclick = exStartWalk;
   document.getElementById('ex-clear').onclick = exClear;

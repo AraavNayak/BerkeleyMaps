@@ -2,7 +2,7 @@
 // ══════════════════════════════════════════════════
 //  UC Berkeley campus, built from OpenStreetMap + USGS 3DEP/QL0 lidar
 // ══════════════════════════════════════════════════
-const CALG = { x0: -800, z0: -560, w: 1620, h: 1120 };   // ground texture / analysis extent (m)
+const CALG = { x0: -800, z0: -560, w: 1710, h: 1150 };   // x -800..910, z -560..590: stadium, Witter, BAMPFA, Foothill, Underhill
 const CAL_STATE = {
   hmap: null, cls: null, mats: {}, lampMat: null, glowMats: [], winMats: [],
   groundCanvas: null, groundScale: 2,
@@ -30,13 +30,14 @@ function calTerrainY(x, z) {
   const y1 = at(r0 + 1, c0) * (1 - tx) + at(r0 + 1, c0 + 1) * tx;
   return y0 * (1 - tz) + y1 * tz;
 }
-// Upper Sproul Plaza & Chavez Patio form a level promenade (~82.8m) above Lower Sproul (~79m).
+// Upper Sproul is a level promenade. The box stops at its south lip so Lower Sproul
+// and MLK stay on the real grade, about 3.5 m below.
 function calLiftPlaza() {
   const E = (typeof CAL_ELEV !== 'undefined') ? CAL_ELEV : null;
   if (!E || !E.h || E._plaza) return;
   E._plaza = 1;
   const target = Math.round(calTerrainY(-134, 242) * 100);
-  const x0 = -168, x1 = -95, z0 = 192, z1 = 324, feather = 10;
+  const x0 = -168, x1 = -95, z0 = 192, z1 = 250, feather = 8;
   const H = E.h, w = E.cols;
   for (let r = 0; r < E.rows; r++) {
     const z = E.z0 + (r + 0.5) * E.cell;
@@ -157,13 +158,14 @@ function calMesh(B, mat, shadow = true) {
   return m;
 }
 // vertical walls around a ring (outer: faces out; hole: faces into the courtyard)
-function calWalls(B, ring, y0, y1, col, hole = false, tw = 14.4, th = 16.8, vOff = 0) {
+function calWalls(B, ring, y0, y1, col, hole = false, tw = 14.4, th = 16.8, vOff = 0, keep) {
   const A = calArea(ring); let s = 0;
   const yAt = (y, x, z) => typeof y === 'function' ? y(x, z) : y;
   for (let i = 0; i < ring.length; i++) {
     const a = ring[i], b = ring[(i + 1) % ring.length];
     const dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz);
     if (L < 0.05) continue;
+    if (keep && !keep(a, b)) continue;
     let nx = dz / L, nz = -dx / L;
     if ((A > 0) === hole) { nx = -nx; nz = -nz; }
     const y0a = yAt(y0, a[0], a[1]), y0b = yAt(y0, b[0], b[1]);
@@ -484,8 +486,8 @@ function calPaverTex() {
 }
 function calSlabTex() {
   return calDetailTex(121, (g, R) => {
-    g.fillStyle = '#aba396'; g.fillRect(0, 0, 256, 256);
-    g.fillStyle = '#ccc6b9';
+    g.fillStyle = '#b7b2a8'; g.fillRect(0, 0, 256, 256);
+    g.fillStyle = '#e3dfd6';
     g.fillRect(3, 3, 122, 122); g.fillRect(131, 3, 122, 122); g.fillRect(3, 131, 122, 122); g.fillRect(131, 131, 122, 122);
     for (let i = 0; i < 1600; i++) { g.fillStyle = `rgba(80,70,55,${R() * 0.14})`; g.fillRect(R() * 256, R() * 256, 1 + R() * 2, 1); }
   });
@@ -567,13 +569,20 @@ function calDressGround(mat, tintTex) {
         vec3 dGrass = calSrgb(texture2D(uGrass, w * 0.65).rgb);
         vec3 dGrove = calSrgb(texture2D(uGrove, w * 0.55).rgb);
         vec3 dBrick = calSrgb(texture2D(uBrick, w * 1.15).rgb);
+        // The big diamond joints are only on the Sproul plaza, not on every brick walk.
+        float sproul = step(-148.0, w.x) * step(w.x, -94.0) * step(218.0, w.y) * step(w.y, 266.0);
+        float dA = abs(fract((w.x + w.y) * 0.05) - 0.5);
+        float dB = abs(fract((w.x - w.y) * 0.05) - 0.5);
+        float seam = 1.0 - smoothstep(0.0, 0.028, min(dA, dB));
+        dBrick = mix(dBrick, dBrick * vec3(0.58, 0.5, 0.46), seam * sproul);
         vec3 dSlab = calSrgb(texture2D(uSlab, w * 0.48).rgb);
         vec3 dRoad = calSrgb(texture2D(uRoad, w * 0.45).rgb);
 
         float blotch = 0.92 + 0.12 * sin(w.x * 0.037) * cos(w.y * 0.031);
         vec3 grassCol = mix(dGrass, dGrove, clamp(1.0 - tint.r * 1.4, 0.0, 1.0)) * calSrgb(tint.rgb) * 1.55 * blotch;
         // Tint.a carries painted street markings (yellow centerlines, white crosswalks)
-        vec3 roadCol = mix(dRoad, calSrgb(tint.rgb), clamp(tint.a, 0.0, 1.0));
+        float mark = smoothstep(0.25, 0.55, tint.r - tint.b);
+        vec3 roadCol = mix(dRoad, calSrgb(tint.rgb), mark);
         vec3 col = grassCol * wGrass + dBrick * wBrick + dSlab * wSlab + roadCol * wRoad;
         diffuseColor.rgb *= col;
       #endif`);
@@ -605,7 +614,8 @@ function calGround(D) {
   const line = (g, L) => { g.beginPath(); for (let i = 2; i < L.length; i += 2) i === 2 ? g.moveTo(L[i], L[i + 1]) : g.lineTo(L[i], L[i + 1]); };
 
   // 1) High-res RGB splat canvas (<= 4096px)
-  const SS = 2.5, SW = Math.round(CALG.w * SS), SH = Math.round(CALG.h * SS);
+  const SS = Math.min(2.5, 4095 / Math.max(CALG.w, CALG.h));
+  const SW = Math.round(CALG.w * SS), SH = Math.round(CALG.h * SS);
   const scv = calCanvas(SW, SH), sg = scv.getContext('2d');
   sg.setTransform(SS, 0, 0, SS, -CALG.x0 * SS, -CALG.z0 * SS);
   sg.fillStyle = '#000000'; sg.fillRect(CALG.x0, CALG.z0, CALG.w, CALG.h);
@@ -642,6 +652,28 @@ function calGround(D) {
   sg.fillStyle = '#00ff00';
   D.b.forEach(b => { poly(sg, calPairs(b.o)); sg.fill(); });
   for (const k in D.m) { poly(sg, calPairs(D.m[k].o)); sg.fill(); }
+  // Painted after the pads so the plaza is not left as bare grass beside the walls.
+  // Channels: #ff0000 brick, #00ff00 light tile, #0000ff dark gray, mixes stay opaque.
+  const plaza = (x0, z0, x1, z1, col) => {
+    sg.fillStyle = col;
+    sg.beginPath();
+    sg.moveTo(x0, z0); sg.lineTo(x1, z0); sg.lineTo(x1, z1); sg.lineTo(x0, z1);
+    sg.closePath(); sg.fill();
+  };
+  // West of MLK, from the glass outward: light-gray sidewalk, reddish brick, then dark gray.
+  plaza(-236, 258, -214, 328, '#0000ff');
+  plaza(-214, 258, -194, 328, '#ff0000');
+  plaza(-190, 246, -122, 264, '#ff0000');
+  // In front of Sproul the court is the reddish diamond brick through Ludwig's Fountain.
+  // A short way north of the fountain the walk goes gray; the cafe apron is lighter gray.
+  plaza(-148, 162, -120, 228, '#00c040');
+  plaza(-148, 220, -94, 264, '#ff0000');
+  plaza(-150, 202, -136, 234, '#00ff00');
+  plaza(-194.5, 260, -183, 328, '#00ff00');
+  // Bancroft side of MLK: sidewalk, a brick patch up to the bollards, gray past them.
+  plaza(-136, 266, -96, 325, '#00c040');
+  plaza(-152, 325, -96, 331, '#ff0000');
+  plaza(-120, 266, -113, 331, '#00ff00');
 
   const splatTex = new THREE.CanvasTexture(scv);
   splatTex.wrapS = splatTex.wrapT = THREE.ClampToEdgeWrapping;
@@ -688,6 +720,25 @@ function calGround(D) {
     mg.fillStyle = mg.strokeStyle = '#2d758c';
     if (w[0] === 'l') { mg.lineWidth = w[1]; line(mg, w); mg.stroke(); } else { poly(mg, calPairs(w)); mg.fill(); }
   }
+  const pitchFill = { turf: '#3f8a3a', baseball: '#4e8c40', track: '#a24d3b', tennis: '#2f6a56', court: '#6a7580', pool: '#3aa4c4' };
+  for (const p of (D.pitches || [])) { mg.fillStyle = pitchFill[p.k] || '#3f8a3a'; poly(mg, calPairs(p.o)); mg.fill(); }
+  mg.fillStyle = '#5c5e63';
+  mg.fillRect(-236, 258, 22, 70);
+  mg.fillStyle = '#c5c0b6';
+  mg.fillRect(-148, 162, 28, 66);
+  mg.fillStyle = '#c26d58';
+  mg.fillRect(-214, 258, 20, 70);
+  mg.fillRect(-190, 246, 68, 18);
+  mg.fillRect(-148, 220, 54, 44);
+  mg.fillStyle = '#e4e0d8';
+  mg.fillRect(-194.5, 260, 11.5, 68);
+  mg.fillRect(-150, 202, 14, 32);
+  mg.fillStyle = '#c5c0b6';
+  mg.fillRect(-136, 266, 40, 59);
+  mg.fillStyle = '#c26d58';
+  mg.fillRect(-152, 325, 56, 6);
+  mg.fillStyle = '#e4e0d8';
+  mg.fillRect(-120, 266, 7, 65);
   mg.fillStyle = '#8b8780';
   D.b.forEach(b => { poly(mg, calPairs(b.o)); mg.fill(); });
   for (const k in D.m) { poly(mg, calPairs(D.m[k].o)); mg.fill(); }
@@ -724,10 +775,27 @@ function calWaterAndFields(D, grp) {
     color: srgbCol(0x3ba6c9), roughness: 0.12, metalness: 0.15,
     polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5,
   });
-  const bankMat = new THREE.MeshStandardMaterial({ color: srgbCol(0x5a5042), roughness: 0.95 });
+  const bankMat = new THREE.MeshStandardMaterial({
+    color: srgbCol(0x5a5042), roughness: 0.95,
+    polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
+  });
 
-  // Open-air Strawberry Creek ribbons & ponds
-  const wB = calBatch(), bB = calBatch(), pB = calBatch();
+  // Open-air Strawberry Creek ribbons, ponds, and pools
+  const wB = calBatch(), bB = calBatch(), pB = calBatch(), pondB = calBatch();
+  const poolRings = (D.pitches || []).filter(p => p.k === 'pool').map(p => calPairs(p.o));
+  const creekSegs = [];
+  for (const W of (D.water || [])) {
+    if (W[0] !== 'l') continue;
+    for (let i = 2; i + 3 < W.length; i += 2) creekSegs.push([W[i], W[i + 1], W[i + 2], W[i + 3]]);
+  }
+  const closeToCreek = (x, z, lim) => {
+    for (const [ax, az, bx, bz] of creekSegs) {
+      const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
+      if (Math.hypot(x - (ax + dx * t), z - (az + dz * t)) < lim) return true;
+    }
+    return false;
+  };
   const bridges = (D.bridges || []).map(b => calPairs(b.pts));
   const nearBridge = (x, z) => {
     for (const seg of bridges) for (let i = 0; i + 1 < seg.length; i++) {
@@ -765,18 +833,22 @@ function calWaterAndFields(D, grp) {
       }
     } else {
       const ring = calPairs(W);
-      const y = calFootY(ring) + 0.24;
-      calCap(pB, ring, [], y, white, true, 6);
+      const [cx, cz] = calCentroid(ring);
+      const pool = poolRings.some(r => calPip(r, cx, cz));
+      calCap(pool ? pB : pondB, ring, [], calFootY(ring) + (pool ? 0.22 : 0.18), white, true, 6);
     }
   }
   if (bB.p.length) grp.add(calMesh(bB, bankMat, false));
   if (wB.p.length) grp.add(calMesh(wB, waterMat, false));
+  if (pondB.p.length) grp.add(calMesh(pondB, waterMat, false));
   if (pB.p.length) grp.add(calMesh(pB, poolMat, false));
 
   // Bridges over Strawberry Creek
   const brB = calBatch(), brCol = srgbCol(0xcbc4b5);
   for (const br of (D.bridges || [])) {
-    const pts = calPairs(br.pts), hw = Math.max(1.8, (br.w || 3.5) * 0.52);
+    const pts = calPairs(br.pts);
+    if (!pts.some(([x, z]) => closeToCreek(x, z, 12))) continue;
+    const hw = Math.max(1.8, (br.w || 3.5) * 0.52);
     for (let i = 0; i + 1 < pts.length; i++) {
       const [ax, az] = pts[i], [bx, bz] = pts[i + 1];
       const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz);
@@ -945,6 +1017,13 @@ function calBuildings(D, grp) {
     'Dwinelle Hall',
     'Social Sciences Building',
     'Hearst Greek Theatre',
+    'Recreational Sports Facility',
+    'Haas Pavilion',
+    'David Blackwell Hall',
+    'Hearst Memorial Mining Building',
+    'Grimes Engineering Center',
+    'C V Starr East Asian Library',
+    'Zellerbach Hall',
   ]);
 
   D.b.forEach((b, i) => {

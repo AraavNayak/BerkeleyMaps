@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Golden Bear Cafe — preview</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #9fd0ee; font-family: "Avenir Next", "Segoe UI", sans-serif; }
+  canvas { position: fixed; inset: 0; z-index: 0; }
+  #ui, #hint { position: absolute; z-index: 1; }
+  #ui { left: 16px; top: 16px; width: 280px; padding: 14px 16px 12px; background: #fff; border-radius: 14px; box-shadow: 0 8px 28px rgba(0,0,0,.16); }
+  #ui h1 { margin: 0 0 4px; font-size: 15px; letter-spacing: .04em; }
+  #ui p { margin: 0 0 12px; color: #5c6570; font-size: 13px; line-height: 1.4; }
+  #ui button { font: inherit; font-size: 13px; margin: 0 6px 6px 0; padding: 7px 10px; border-radius: 8px; border: 1px solid #d5d8de; background: #fff; cursor: pointer; }
+  #ui button.on { background: #002676; color: #fff; border-color: #002676; }
+  #hint { left: 16px; bottom: 14px; margin: 0; color: #16324a; font-size: 13px; text-shadow: 0 1px 0 rgba(255,255,255,.6); }
+</style>
+</head>
+<body>
+<div id="ui">
+  <h1>GOLDEN BEAR CAFE</h1>
+  <p>Preview only. Drag to turn it, scroll to zoom.</p>
+  <button id="diagonal" class="on" type="button">Diagonal</button>
+  <button id="sproul" type="button">Sproul side</button>
+  <button id="night" class="on" type="button">Night</button>
+</div>
+<p id="hint">Loading the model…</p>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+try {
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputEncoding = THREE.sRGBEncoding;
+renderer.shadowMap.enabled = true;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x9fd0ee);
+scene.fog = new THREE.Fog(0x9fd0ee, 70, 160);
+
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 300);
+const controls = new THREE.OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.target.set(-1, 2.2, -2);
+
+const sun = new THREE.DirectionalLight(0xfff4e0, 1.15);
+sun.position.set(18, 28, 12);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -40; sun.shadow.camera.right = 40;
+sun.shadow.camera.top = 40; sun.shadow.camera.bottom = -40;
+scene.add(sun);
+const hemi = new THREE.HemisphereLight(0xc5e4f7, 0xc4b49a, 0.55);
+scene.add(hemi);
+const fill = new THREE.DirectionalLight(0xd6e6f2, 0.35);
+fill.position.set(-12, 10, -8);
+scene.add(fill);
+
+function brickTex() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = '#c46a52';
+  g.fillRect(0, 0, 256, 256);
+  g.fillStyle = '#b85d48';
+  for (let row = 0; row < 8; row++) {
+    const y = row * 32, shift = (row % 2) * 32;
+    for (let col = -1; col < 5; col++) {
+      g.fillRect(col * 64 + shift + 2, y + 2, 60, 28);
+    }
+  }
+  g.strokeStyle = '#a04d3c';
+  g.lineWidth = 2;
+  for (let row = 0; row <= 8; row++) {
+    g.beginPath(); g.moveTo(0, row * 32); g.lineTo(256, row * 32); g.stroke();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(18, 18);
+  t.encoding = THREE.sRGBEncoding;
+  return t;
+}
+
+function paverTex() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = '#d4cfc4';
+  g.fillRect(0, 0, 256, 256);
+  g.strokeStyle = '#b9b3a8';
+  g.lineWidth = 5;
+  for (let i = 0; i <= 4; i++) {
+    g.beginPath(); g.moveTo(i * 64, 0); g.lineTo(i * 64, 256); g.stroke();
+    g.beginPath(); g.moveTo(0, i * 64); g.lineTo(256, i * 64); g.stroke();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(10, 10);
+  t.encoding = THREE.sRGBEncoding;
+  return t;
+}
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(120, 120),
+  new THREE.MeshStandardMaterial({ map: brickTex(), roughness: 0.92 })
+);
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+const pavers = new THREE.Mesh(
+  new THREE.PlaneGeometry(78, 52),
+  new THREE.MeshStandardMaterial({ map: paverTex(), roughness: 0.9 })
+);
+pavers.rotation.x = -Math.PI / 2;
+pavers.position.set(-2, 0.025, 2);
+pavers.receiveShadow = true;
+scene.add(pavers);
+
+const blockMat = new THREE.MeshStandardMaterial({ color: 0xd9d3c6, roughness: 0.92 });
+const roofMat = new THREE.MeshStandardMaterial({ color: 0xf6f3ec, roughness: 0.62 });
+const terraMat = new THREE.MeshStandardMaterial({ color: 0xc47848, roughness: 0.5 });
+const frameMat = new THREE.MeshStandardMaterial({ color: 0x2c3338, roughness: 0.45, metalness: 0.25 });
+const glassMat = new THREE.MeshStandardMaterial({
+  color: 0x9bb4c0, roughness: 0.06, metalness: 0.2, transparent: true, opacity: 0.28, side: THREE.DoubleSide
+});
+const glowMat = new THREE.MeshStandardMaterial({ color: 0xffe1b0, emissive: 0xffb45a, emissiveIntensity: 0.55, roughness: 0.8 });
+const columnMat = new THREE.MeshStandardMaterial({ color: 0xf7f4ee, roughness: 0.55 });
+
+function box(w, h, d, mat, x, y, z, parent) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  m.position.set(x, y, z);
+  m.castShadow = m.receiveShadow = true;
+  parent.add(m);
+  return m;
+}
+
+const bldg = new THREE.Group();
+scene.add(bldg);
+
+// Diagonal photo: block wall and pots on the left, stairs in the middle, seating to the right.
+// Sproul photo: looking along the glass, railing then tables then the folded roof.
+const zWall = 8.0, floorY = 0.78, zG0 = -17.5, zG1 = 6.6;
+const cmu = (() => {
+  const c = document.createElement('canvas'); c.width = 128; c.height = 64;
+  const g = c.getContext('2d');
+  g.fillStyle = '#c9c3b6'; g.fillRect(0, 0, 128, 64);
+  g.fillStyle = '#b7b1a4';
+  for (let row = 0; row < 4; row++) {
+    const y = row * 16, shift = (row % 2) * 16;
+    for (let col = -1; col < 5; col++) g.fillRect(col * 32 + shift + 1, y + 1, 30, 14);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(6, 2);
+  tex.encoding = THREE.sRGBEncoding;
+  return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.94 });
+})();
+box(32, 3.15, 0.42, cmu, -15.8, 1.57, zWall, bldg);
+box(0.42, 3.15, 26, cmu, -31.6, 1.57, zWall - 13, bldg);
+box(8.6, 0.1, zG1 - zG0 - 1, new THREE.MeshStandardMaterial({ color: 0xd2c6b4, roughness: 0.75 }), -4.6, floorY + 0.05, (zG0 + zG1) / 2, bldg);
+box(5.8, 2.2, zG1 - zG0 - 1.4, glowMat, -3.6, floorY + 1.25, (zG0 + zG1) / 2, bldg);
+
+const glass = new THREE.Mesh(new THREE.PlaneGeometry(zG1 - zG0 - 0.4, 3.15), glassMat);
+glass.position.set(0.06, floorY + 1.65, (zG0 + zG1) / 2);
+glass.rotation.y = Math.PI / 2;
+bldg.add(glass);
+for (let z = zG0 + 0.2; z <= zG1 - 0.15; z += 1.85) box(0.07, 3.1, 0.07, frameMat, 0.1, floorY + 1.6, z, bldg);
+box(0.08, 0.07, zG1 - zG0, frameMat, 0.1, floorY + 0.06, (zG0 + zG1) / 2, bldg);
+box(0.1, 0.08, zG1 - zG0, frameMat, 0.1, floorY + 3.18, (zG0 + zG1) / 2, bldg);
+
+const bays = 5, bay = (zG1 - zG0 + 0.6) / bays, zR0 = zG0 - 0.2;
+const xIn = -9.4, xOut = 3.5, yv = floorY + 3.25, yp = floorY + 5.9, thick = 0.09;
+const top = [], soff = [], rim = [];
+const pushTri = (arr, a, b, c) => arr.push(...a, ...b, ...c);
+for (let i = 0; i < bays; i++) {
+  const zL = zR0 + i * bay, zR = zL + bay, zm = (zL + zR) / 2;
+  const L0 = [xIn, yv, zL], L1 = [xOut, yv, zL], P0 = [xIn, yp, zm], P1 = [xOut, yp, zm], R0 = [xIn, yv, zR], R1 = [xOut, yv, zR];
+  pushTri(top, L0, P0, P1); pushTri(top, L0, P1, L1);
+  pushTri(top, R0, R1, P1); pushTri(top, R0, P1, P0);
+  const s = p => [p[0], p[1] - thick, p[2]];
+  pushTri(soff, s(L0), s(P1), s(P0)); pushTri(soff, s(L0), s(L1), s(P1));
+  pushTri(soff, s(R0), s(P1), s(R1)); pushTri(soff, s(R0), s(P0), s(P1));
+  pushTri(soff, s(L1), s(P1), s(R1));
+  const lip = (a, bq) => { pushTri(rim, a, bq, s(bq)); pushTri(rim, a, s(bq), s(a)); };
+  lip(L1, P1); lip(P1, R1);
+  if (i === 0) lip(L0, L1);
+  if (i === bays - 1) lip(R1, R0);
+}
+function meshFrom(arr, mat) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
+  g.computeVertexNormals();
+  const m = new THREE.Mesh(g, mat);
+  m.castShadow = true;
+  bldg.add(m);
+}
+meshFrom(top, roofMat);
+meshFrom(soff, new THREE.MeshStandardMaterial({ color: 0xf8f5ef, roughness: 0.5, side: THREE.DoubleSide }));
+meshFrom(rim, new THREE.MeshStandardMaterial({ color: 0x2e343a, roughness: 0.55, side: THREE.DoubleSide }));
+const lampMat = new THREE.MeshStandardMaterial({ color: 0xfff6e4, emissive: 0xffe6b0, emissiveIntensity: 1.1 });
+for (let i = 0; i <= bays; i++) {
+  const gl = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 10), lampMat);
+  gl.position.set(1.15, yv - 0.42, zR0 + i * bay);
+  bldg.add(gl);
+}
+
+const pad = new THREE.MeshStandardMaterial({ color: 0xd8d3c9, roughness: 0.9 });
+function railLine(x0, z0, x1, z1, y) {
+  const dx = x1 - x0, dz = z1 - z0, L = Math.hypot(dx, dz);
+  const rail = new THREE.Mesh(new THREE.BoxGeometry(L, 0.045, 0.045), frameMat);
+  rail.position.set((x0 + x1) / 2, y, (z0 + z1) / 2);
+  rail.rotation.y = Math.atan2(-(z1 - z0), x1 - x0);
+  bldg.add(rail);
+}
+// Stairs rise off the plaza to a door landing. The terrace continues only to the north of them.
+const stairZ = 3.1, stairD = 4.6, zNorth = stairZ - stairD / 2, zSouth = stairZ + stairD / 2;
+box(2.8, floorY, zSouth - zNorth + 0.3, pad, 1.5, floorY / 2, (zNorth + zSouth) / 2, bldg);
+box(6.4, floorY, 0.8 - (-17.2), pad, 3.3, floorY / 2, (0.8 + -17.2) / 2, bldg);
+for (let z = -16.8; z <= 0.5; z += 2.0) box(0.045, 0.9, 0.045, frameMat, 6.45, floorY + 0.45, z, bldg);
+railLine(6.45, -17.1, 6.45, 0.7, floorY + 0.9);
+const grass = new THREE.MeshStandardMaterial({ color: 0x3e6a34, roughness: 0.85 });
+for (let z = -16.4; z <= -2.4; z += 0.72) {
+  const clump = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.42, 5), grass);
+  clump.position.set(6.05, floorY + 0.22, z);
+  bldg.add(clump);
+}
+
+const nStep = 5, xOuter = 7.8, xInner = 2.85, tread = (xOuter - xInner) / nStep;
+for (let i = 0; i < nStep; i++) {
+  box(tread * 0.94, floorY / nStep, stairD, pad, xOuter - tread * (i + 0.5), (floorY / nStep) * (i + 0.5), stairZ, bldg);
+}
+function slopeRail(x0, y0, x1, y1, z) {
+  const dx = x1 - x0, dy = y1 - y0, L = Math.hypot(dx, dy);
+  const rail = new THREE.Mesh(new THREE.BoxGeometry(L, 0.05, 0.05), frameMat);
+  rail.position.set((x0 + x1) / 2, (y0 + y1) / 2, z);
+  rail.rotation.z = Math.atan2(dy, dx);
+  bldg.add(rail);
+}
+slopeRail(xOuter + 0.15, 0.95, xInner - 0.15, 0.95 + floorY, zNorth);
+slopeRail(xOuter + 0.15, 0.95, xInner - 0.15, 0.95 + floorY, zSouth);
+for (const z of [zNorth, zSouth]) {
+  box(0.045, 0.95, 0.045, frameMat, xOuter + 0.15, 0.48, z, bldg);
+  box(0.045, 0.9, 0.045, frameMat, xInner - 0.1, floorY + 0.45, z, bldg);
+}
+
+const potMat = new THREE.MeshStandardMaterial({ color: 0xf7f5f1, roughness: 0.55 });
+const soil = new THREE.MeshStandardMaterial({ color: 0x2c2118, roughness: 0.95 });
+const leaf = new THREE.MeshStandardMaterial({ color: 0x3c6a32, roughness: 0.8 });
+const leafDark = new THREE.MeshStandardMaterial({ color: 0x2f5528, roughness: 0.85 });
+function planter(x, z) {
+  const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.66, 0.8, 20), potMat);
+  pot.position.set(x, 0.4, z); pot.castShadow = true; bldg.add(pot);
+  const dirt = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.52, 0.07, 16), soil);
+  dirt.position.set(x, 0.78, z); bldg.add(dirt);
+  [[0, 1.08, 0, 0.26, 1.15], [0.16, 0.98, 0.08, 0.18, 1.1], [-0.15, 0.96, -0.05, 0.19, 1.12], [0.02, 1.16, -0.1, 0.14, 1.2], [-0.04, 1.02, 0.15, 0.16, 1.05]].forEach(([dx, y, dz, r, sy], i) => {
+    const s = new THREE.Mesh(new THREE.SphereGeometry(r, 8, 6), i % 2 ? leaf : leafDark);
+    s.scale.set(1, sy, 1);
+    s.position.set(x + dx, y, z + dz);
+    bldg.add(s);
+  });
+}
+for (let x = -27.8; x <= -1.4; x += 2.35) planter(x, zWall + 1.5);
+const shrub = new THREE.Mesh(new THREE.SphereGeometry(0.85, 10, 8), leafDark);
+shrub.scale.set(1.3, 0.7, 1.1);
+shrub.position.set(-31.2, 0.7, zWall + 1.3);
+bldg.add(shrub);
+for (let x = -29; x <= -0.6; x += 2.2) box(0.04, 0.85, 0.04, frameMat, x, 0.42, zWall + 2.85, bldg);
+railLine(-29.4, zWall + 2.85, -0.4, zWall + 2.85, 0.85);
+
+const wood = new THREE.MeshStandardMaterial({ color: 0x6d5344, roughness: 0.65 });
+const shade = new THREE.MeshStandardMaterial({ color: 0xf7f4ee, roughness: 0.7, side: THREE.DoubleSide });
+for (const z of [-12.8, -8.0, -3.4]) {
+  box(1.15, 0.06, 1.15, wood, 3.5, floorY + 0.74, z, bldg);
+  box(0.08, 0.7, 0.08, frameMat, 3.5, floorY + 0.38, z, bldg);
+  for (const [dx, dz] of [[-0.7, 0], [0.7, 0], [0, -0.7], [0, 0.7]]) {
+    box(0.34, 0.06, 0.34, frameMat, 3.5 + dx, floorY + 0.46, z + dz, bldg);
+    box(0.05, 0.4, 0.28, frameMat, 3.5 + dx, floorY + 0.7, z + dz + (dz === 0 ? 0 : Math.sign(dz) * 0.1), bldg);
+  }
+  box(0.05, 1.7, 0.05, frameMat, 3.5, floorY + 1.7, z, bldg);
+  const u = new THREE.Mesh(new THREE.ConeGeometry(1.7, 0.32, 10), shade);
+  u.position.set(3.5, floorY + 2.6, z); u.castShadow = true; bldg.add(u);
+}
+
+const bearCv = document.createElement('canvas');
+bearCv.width = bearCv.height = 256;
+const bgc = bearCv.getContext('2d');
+bgc.fillStyle = '#1c2430'; bgc.beginPath(); bgc.arc(128, 128, 120, 0, Math.PI * 2); bgc.fill();
+bgc.strokeStyle = '#c4a46a'; bgc.lineWidth = 10; bgc.beginPath(); bgc.arc(128, 128, 104, 0, Math.PI * 2); bgc.stroke();
+bgc.fillStyle = '#d7c4a2';
+bgc.beginPath(); bgc.ellipse(112, 148, 42, 28, -0.2, 0, Math.PI * 2); bgc.fill();
+bgc.beginPath(); bgc.ellipse(156, 116, 24, 20, 0.35, 0, Math.PI * 2); bgc.fill();
+bgc.beginPath(); bgc.arc(168, 90, 12, 0, Math.PI * 2); bgc.fill();
+const bearMap = new THREE.CanvasTexture(bearCv); bearMap.encoding = THREE.sRGBEncoding;
+const bear = new THREE.Mesh(new THREE.CircleGeometry(0.62, 28), new THREE.MeshBasicMaterial({ map: bearMap }));
+bear.position.set(0.28, floorY + 2.35, 5.1); bear.rotation.y = Math.PI / 2; bear.scale.set(0.72, 1.25, 1); bldg.add(bear);
+const signCv = document.createElement('canvas'); signCv.width = 640; signCv.height = 80;
+const sg = signCv.getContext('2d');
+sg.fillStyle = '#24180f'; sg.font = '600 36px "Avenir Next", sans-serif'; sg.fillText('THE GOLDEN BEAR', 12, 52);
+const signMap = new THREE.CanvasTexture(signCv); signMap.encoding = THREE.sRGBEncoding;
+const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 0.45), new THREE.MeshBasicMaterial({ map: signMap, transparent: true }));
+sign.position.set(0.22, floorY + 2.55, 2.6); sign.rotation.y = Math.PI / 2; bldg.add(sign);
+
+const views = {
+  diagonal: { pos: [16.2, 1.65, 18.4], at: [1.2, 1.55, 2.2] },
+  sproul: { pos: [16, 1.7, -5.5], at: [0.2, 2.5, -5.5] }
+};
+function go(name) {
+  const v = views[name];
+  camera.position.set(v.pos[0], v.pos[1], v.pos[2]);
+  controls.target.set(v.at[0], v.at[1], v.at[2]);
+  controls.update();
+  document.getElementById('diagonal').classList.toggle('on', name === 'diagonal');
+  document.getElementById('sproul').classList.toggle('on', name === 'sproul');
+  document.getElementById('hint').textContent = name === 'diagonal'
+    ? 'Diagonal. Pots and rail along the block wall, stairs ahead, seating to the right.'
+    : 'Sproul side. Railing, then tables under the folded roof.';
+}
+document.getElementById('diagonal').onclick = () => go('diagonal');
+document.getElementById('sproul').onclick = () => go('sproul');
+let night = true;
+function applyNight() {
+  sun.intensity = night ? 0.08 : 1.15;
+  hemi.intensity = night ? 0.12 : 0.55;
+  fill.intensity = night ? 0.05 : 0.35;
+  glowMat.emissiveIntensity = night ? 1.35 : 0.55;
+  lampMat.emissiveIntensity = night ? 1.15 : 0.35;
+  scene.background.set(night ? 0x1c2633 : 0x9fd0ee);
+  scene.fog.color.set(night ? 0x1c2633 : 0x9fd0ee);
+}
+document.getElementById('night').onclick = () => {
+  night = !night;
+  document.getElementById('night').classList.toggle('on', night);
+  applyNight();
+};
+applyNight();
+go('diagonal');
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+(function loop() {
+  requestAnimationFrame(loop);
+  controls.update();
+  renderer.render(scene, camera);
+})();
+
+} catch (err) {
+  document.getElementById('hint').textContent = err.message;
+}
+</script>
+</body>
+</html>

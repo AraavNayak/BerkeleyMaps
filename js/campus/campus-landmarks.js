@@ -59,7 +59,7 @@ function calSatherGate(D, grp) {
   // Modelled on the real gate (looking north from Sproul): two tall granite piers with globe lamps,
   // a patinated bronze segmental arch with "SATHER GATE", a star medallion crest, openwork bronze
   // posts, smaller bronze side portals, outer piers, and granite balustrades on the bridge behind.
-  // Scaled ~1.4× so the main opening spans the 11 m road.
+  // Drawn at the gate's own size. An earlier 1.4× scale stretched it across a 32 m front.
   const gx = D.gate[0], gz = D.gate[1];
   const G = new THREE.Group(); G.position.set(gx, calTerrainY(gx, gz), gz); G.rotation.y = calWayYaw(gx, gz); // local +z = north, toward the campanile
   const RC = -1.4, RI = 10, RB = 11.0, RO = 11.75;              // arch circle centre y, inner / band / outer radii
@@ -238,239 +238,458 @@ function calSatherGate(D, grp) {
   const bt = calTex(bc); bt.repeat.set(9, 4);
   const plaza = new THREE.Mesh(new THREE.PlaneGeometry(34, 14).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: bt, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }));
   plaza.position.set(0, 0.025, -5.5); plaza.receiveShadow = true; G.add(plaza);
+  G.scale.setScalar(1 / 1.4);
   grp.add(calBake(G));
 }
 
-// Golden Bear Cafe: white folded-plate roof and glass, on the plaza in front of César Chávez.
-// Local +z points out from the building, east into the plaza.
+// East wall of Chávez, the face the Golden Bear Cafe turns toward Upper Sproul and Ludwig's Fountain.
+// Photo: the white folded canopy is on this plaza side, nearest the fountain, not on the Lower Sproul wall.
+function calGBCFace(D) {
+  const b = D.b.find(x => x.n && x.n.indexOf('Chavez') >= 0);
+  if (!b) return null;
+  const ring = calPairs(b.o);
+  const edges = [];
+  for (let i = 0; i < ring.length; i++) {
+    const e = calEdgeOut(ring, ring[i], ring[(i + 1) % ring.length]);
+    if (e.nx > 0.9 && e.mx > -160 && e.L > 3 && e.mz > 204 && e.mz < 229) edges.push(e);
+  }
+  if (!edges.length) return null;
+  let nx = 0, nz = 0, L = 0, sx = 0, sz = 0;
+  for (const e of edges) {
+    nx += e.nx * e.L; nz += e.nz * e.L; L += e.L;
+    sx += e.mx * e.L; sz += e.mz * e.L;
+  }
+  const nL = Math.hypot(nx, nz) || 1;
+  nx /= nL; nz /= nL;
+  const mx = sx / L, mz = sz / L;
+  const grade = calTerrainY(mx + nx * 4, mz + nz * 4);
+  return { b, ring, nx, nz, mx, mz, L, grade, eave: grade + 3.75 };
+}
+// Golden Bear Cafe, from the Sproul side: a white folded canopy cantilevered toward the fountain.
+// Local +z points east into Upper Sproul. The zigzag is the elevation you see from the plaza.
 function calBearTex() {
   const S = 256, cv = calCanvas(S, S), g = cv.getContext('2d');
   g.clearRect(0, 0, S, S);
-  g.fillStyle = '#FDB515';
-  g.beginPath(); g.arc(128, 128, 122, 0, Math.PI * 2); g.fill();
-  g.strokeStyle = '#002676'; g.lineWidth = 14;
-  g.beginPath(); g.arc(128, 128, 108, 0, Math.PI * 2); g.stroke();
-  g.fillStyle = '#002676';
-  g.beginPath(); g.ellipse(118, 146, 46, 30, -0.2, 0, Math.PI * 2); g.fill();
-  g.beginPath(); g.ellipse(158, 118, 26, 22, 0.3, 0, Math.PI * 2); g.fill();
-  g.beginPath(); g.arc(168, 92, 11, 0, Math.PI * 2); g.fill();
-  g.beginPath(); g.ellipse(186, 122, 16, 9, 0.4, 0, Math.PI * 2); g.fill();
-  g.fillRect(86, 158, 13, 32); g.fillRect(108, 162, 12, 30); g.fillRect(132, 160, 12, 32); g.fillRect(150, 154, 12, 28);
-  g.beginPath(); g.ellipse(78, 142, 12, 8, 0.8, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#1c2430';
+  g.beginPath(); g.arc(128, 128, 118, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = '#c4a46a'; g.lineWidth = 10;
+  g.beginPath(); g.arc(128, 128, 100, 0, Math.PI * 2); g.stroke();
+  g.fillStyle = '#d7c4a2';
+  g.beginPath(); g.ellipse(112, 150, 40, 26, -0.2, 0, Math.PI * 2); g.fill();
+  g.beginPath(); g.ellipse(156, 118, 22, 18, 0.35, 0, Math.PI * 2); g.fill();
+  g.beginPath(); g.arc(168, 92, 12, 0, Math.PI * 2); g.fill();
   const t = calTex(cv, false); t.encoding = THREE.sRGBEncoding; return t;
 }
-function calGBC(grpOut) {
-  const mx = -170.5, mz = 205.5, nx = 0.98, nz = -0.17;
+function calCmuTex() {
+  const c = calCanvas(128, 64), g = c.getContext('2d');
+  g.fillStyle = '#c9c3b6'; g.fillRect(0, 0, 128, 64);
+  g.fillStyle = '#b7b1a4';
+  for (let row = 0; row < 4; row++) {
+    const y = row * 16, shift = (row % 2) * 16;
+    for (let col = -1; col < 5; col++) g.fillRect(col * 32 + shift + 1, y + 1, 30, 14);
+  }
+  const t = calTex(c); t.repeat.set(4, 2); return t;
+}
+// The preview cafe, seated on the east face. Local +X points out toward Ludwig's Fountain.
+function calGBC(D, grpOut) {
+  const S = calGBCFace(D);
+  if (!S) return;
+  const floorY = 0.78, zG0 = -16.5, zG1 = 6.2, zWall = 7.05;
+  const zC = (zG0 + zG1) / 2;
   const G = new THREE.Group();
-  G.position.set(mx + nx * 1.2, calTerrainY(mx + nx * 6, mz + nz * 6), mz + nz * 1.2);
-  G.rotation.y = Math.atan2(nx, nz);
-  const z0 = 0.4, z1 = 11.4, hw = 9.4, bay = (hw * 2) / 3;
-  const yv = 3.2, yp = 5.05;
-  const top = calBatch(), soffit = calBatch(), white = new THREE.Color(1, 1, 1);
-  for (let i = 0; i < 3; i++) {
-    const xL = -hw + i * bay, xR = xL + bay, xm = (xL + xR) / 2;
-    const L0 = [xL, yv, z0], L1 = [xL, yv, z1], P0 = [xm, yp, z0], P1 = [xm, yp, z1], R0 = [xR, yv, z0], R1 = [xR, yv, z1];
-    calTri(top, L0, P0, P1, white); calTri(top, L0, P1, L1, white);
-    calTri(top, R0, R1, P1, white); calTri(top, R0, P1, P0, white);
-    const d = 0.16, s = q => [q[0], q[1] - d, q[2]];
-    calTri(soffit, s(L0), s(P1), s(P0), white, false); calTri(soffit, s(L0), s(L1), s(P1), white, false);
-    calTri(soffit, s(R0), s(P1), s(R1), white, false); calTri(soffit, s(R0), s(P0), s(P1), white, false);
-    calTri(soffit, [xL, yv, z1], [xm, yp, z1], [xR, yv, z1], white, false);
+  G.position.set(S.mx + S.nx * 0.35 + S.nz * zC, S.grade, S.mz + S.nz * 0.35 - S.nx * zC);
+  G.rotation.y = Math.atan2(-S.nz, S.nx);
+
+  const cmu = new THREE.MeshStandardMaterial({ map: calCmuTex(), roughness: 0.94 });
+  const frame = new THREE.MeshStandardMaterial({ color: srgbCol(0x2c3338), roughness: 0.45, metalness: 0.25 });
+  const glass = new THREE.MeshStandardMaterial({ color: srgbCol(0x9bb4c0), roughness: 0.06, metalness: 0.2, transparent: true, opacity: 0.28, side: THREE.DoubleSide });
+  const glow = new THREE.MeshStandardMaterial({ color: srgbCol(0xffe1b0), emissive: srgbCol(0xffb45a), emissiveIntensity: 0.7, roughness: 0.8 });
+  const pad = new THREE.MeshStandardMaterial({ color: srgbCol(0xd8d3c9), roughness: 0.9 });
+  const potMat = new THREE.MeshStandardMaterial({ color: srgbCol(0xf7f5f1), roughness: 0.55 });
+  const soil = new THREE.MeshStandardMaterial({ color: srgbCol(0x2c2118), roughness: 0.95 });
+  const leaf = new THREE.MeshStandardMaterial({ color: srgbCol(0x3c6a32), roughness: 0.8 });
+  const leafDark = new THREE.MeshStandardMaterial({ color: srgbCol(0x2f5528), roughness: 0.85 });
+
+  calBox(16, 3.15, 0.42, cmu, -8.2, 1.57, zWall, G);
+  calBox(0.42, 3.15, 8, cmu, -16.1, 1.57, zWall - 4, G);
+  calBox(6.2, 2.2, zG1 - zG0 - 1.4, glow, -3.4, floorY + 1.25, zC, G);
+  const pane = new THREE.Mesh(new THREE.PlaneGeometry(zG1 - zG0 - 0.4, 3.15), glass);
+  pane.position.set(0.06, floorY + 1.65, zC); pane.rotation.y = Math.PI / 2; G.add(pane);
+  for (let z = zG0 + 0.2; z <= zG1 - 0.15; z += 1.85) calBox(0.07, 3.1, 0.07, frame, 0.1, floorY + 1.6, z, G);
+  calBox(0.08, 0.07, zG1 - zG0, frame, 0.1, floorY + 0.06, zC, G);
+  calBox(0.1, 0.08, zG1 - zG0, frame, 0.1, floorY + 3.18, zC, G);
+
+  const bays = 5, bay = (zG1 - zG0 + 0.6) / bays, zR0 = zG0 - 0.2;
+  const xIn = -8.2, xOut = 3.4, yv = floorY + 3.25, yp = floorY + 5.7, thick = 0.09;
+  const top = calBatch(), soff = calBatch(), rim = calBatch();
+  const roofC = srgbCol(0xf4f1ea), soffC = srgbCol(0xf8f5ef), lipC = srgbCol(0x2e343a);
+  const sd = p => [p[0], p[1] - thick, p[2]];
+  const push = (B, a, b, c, col) => calTri(B, a, b, c, col, false);
+  for (let i = 0; i < bays; i++) {
+    const zL = zR0 + i * bay, zR = zL + bay, zm = (zL + zR) / 2;
+    const L0 = [xIn, yv, zL], L1 = [xOut, yv, zL], P0 = [xIn, yp, zm], P1 = [xOut, yp, zm], R0 = [xIn, yv, zR], R1 = [xOut, yv, zR];
+    push(top, L0, P0, P1, roofC); push(top, L0, P1, L1, roofC);
+    push(top, R0, R1, P1, roofC); push(top, R0, P1, P0, roofC);
+    push(soff, sd(L0), sd(P1), sd(P0), soffC); push(soff, sd(L0), sd(L1), sd(P1), soffC);
+    push(soff, sd(R0), sd(P1), sd(R1), soffC); push(soff, sd(R0), sd(P0), sd(P1), soffC);
+    push(soff, sd(L1), sd(P1), sd(R1), soffC);
+    const lip = (a, bq) => { push(rim, a, bq, sd(bq), lipC); push(rim, a, sd(bq), sd(a), lipC); };
+    lip(L1, P1); lip(P1, R1);
+    if (i === 0) lip(L0, L1);
+    if (i === bays - 1) lip(R1, R0);
   }
-  const whiteMat = new THREE.MeshStandardMaterial({ color: srgbCol(0xf6f3ec), vertexColors: true, roughness: 0.58, side: THREE.DoubleSide });
-  G.add(calMesh(top, whiteMat));
-  G.add(calMesh(soffit, whiteMat));
-  const colM = new THREE.MeshStandardMaterial({ color: srgbCol(0xf7f4ee), roughness: 0.48 });
-  const glass = new THREE.MeshStandardMaterial({ color: srgbCol(0x7e97a6), roughness: 0.08, metalness: 0.22, transparent: true, opacity: 0.78, side: THREE.DoubleSide });
-  const pane = new THREE.Mesh(new THREE.PlaneGeometry(hw * 2 - 0.6, 2.65), glass);
-  pane.position.set(0, 1.5, z1 - 0.28); G.add(pane);
-  for (const x of [-hw, -hw + bay, -hw + 2 * bay, hw]) {
-    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.2, yv - 0.12, 10), colM);
-    shaft.position.set(x, (yv - 0.12) / 2, z1 - 0.85); shaft.castShadow = true; G.add(shaft);
+  const plate = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, side: THREE.DoubleSide });
+  G.add(calMesh(top, plate));
+  G.add(calMesh(soff, plate));
+  G.add(calMesh(rim, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, side: THREE.DoubleSide })));
+  const lampMat = new THREE.MeshStandardMaterial({ color: srgbCol(0xfff6e4), emissive: srgbCol(0xffe6b0), emissiveIntensity: 0.8 });
+  for (let i = 0; i <= bays; i++) {
+    const gl = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), lampMat);
+    gl.position.set(1.15, yv - 0.42, zR0 + i * bay); G.add(gl);
   }
-  const bear = new THREE.Mesh(new THREE.CircleGeometry(0.92, 28), new THREE.MeshBasicMaterial({ map: calBearTex() }));
-  bear.position.set(2.4, 2.45, z1 - 0.12); G.add(bear);
-  const sc = calCanvas(256, 160), sg = sc.getContext('2d');
-  sg.fillStyle = '#e7dcc8'; sg.fillRect(0, 0, 256, 160);
-  sg.fillStyle = '#d3c4ac';
-  for (let y = 6; y < 160; y += 22) for (let x = 6; x < 256; x += 28) sg.fillRect(x, y, 18, 13);
-  sg.strokeStyle = '#b7a690'; sg.lineWidth = 3;
-  for (let x = 0; x <= 256; x += 28) { sg.beginPath(); sg.moveTo(x, 0); sg.lineTo(x, 160); sg.stroke(); }
-  for (let y = 0; y <= 160; y += 22) { sg.beginPath(); sg.moveTo(0, y); sg.lineTo(256, y); sg.stroke(); }
-  const screen = new THREE.Mesh(new THREE.PlaneGeometry(7.4, 2.7), new THREE.MeshStandardMaterial({ map: calTex(sc, false), roughness: 0.88 }));
-  screen.position.set(-hw - 4.1, 1.55, z1 - 1.4); G.add(screen);
+
+  const stairZ = 3.2, stairD = 4.4, zNorth = stairZ - stairD / 2, zSouth = stairZ + stairD / 2;
+  calBox(2.8, floorY, zSouth - zNorth + 0.3, pad, 1.5, floorY / 2, (zNorth + zSouth) / 2, G);
+  calBox(6.3, floorY, 0.7 - (-15.6), pad, 3.25, floorY / 2, (0.7 - 15.6) / 2, G);
+  const rail = (x0, z0, x1, z1, y) => {
+    const dx = x1 - x0, dz = z1 - z0, L = Math.hypot(dx, dz);
+    const m = new THREE.Mesh(new THREE.BoxGeometry(L, 0.045, 0.045), frame);
+    m.position.set((x0 + x1) / 2, y, (z0 + z1) / 2);
+    m.rotation.y = Math.atan2(-(z1 - z0), x1 - x0);
+    G.add(m);
+  };
+  for (let z = -15.2; z <= 0.4; z += 2.0) calBox(0.045, 0.9, 0.045, frame, 6.35, floorY + 0.45, z, G);
+  rail(6.35, -15.6, 6.35, 0.6, floorY + 0.9);
+  const grass = new THREE.MeshStandardMaterial({ color: srgbCol(0x3e6a34), roughness: 0.85 });
+  for (let z = -14.8; z <= -2.2; z += 0.85) {
+    const clump = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.4, 5), grass);
+    clump.position.set(5.95, floorY + 0.2, z); G.add(clump);
+  }
+  const nStep = 5, xOuter = 7.6, xInner = 2.85, tread = (xOuter - xInner) / nStep;
+  for (let i = 0; i < nStep; i++) {
+    calBox(tread * 0.94, floorY / nStep, stairD, pad, xOuter - tread * (i + 0.5), (floorY / nStep) * (i + 0.5), stairZ, G);
+  }
+  const slope = (x0, y0, x1, y1, z) => {
+    const dx = x1 - x0, dy = y1 - y0, L = Math.hypot(dx, dy);
+    const m = new THREE.Mesh(new THREE.BoxGeometry(L, 0.05, 0.05), frame);
+    m.position.set((x0 + x1) / 2, (y0 + y1) / 2, z);
+    m.rotation.z = Math.atan2(dy, dx);
+    G.add(m);
+  };
+  slope(xOuter + 0.1, 0.95, xInner - 0.1, 0.95 + floorY, zNorth);
+  slope(xOuter + 0.1, 0.95, xInner - 0.1, 0.95 + floorY, zSouth);
+  for (const z of [zNorth, zSouth]) {
+    calBox(0.045, 0.95, 0.045, frame, xOuter + 0.1, 0.48, z, G);
+    calBox(0.045, 0.9, 0.045, frame, xInner - 0.05, floorY + 0.45, z, G);
+  }
+
+  const planter = (x, z) => {
+    const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.64, 0.78, 12), potMat);
+    pot.position.set(x, 0.39, z); pot.castShadow = true; G.add(pot);
+    const dirt = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.07, 10), soil);
+    dirt.position.set(x, 0.76, z); G.add(dirt);
+    [[0, 1.02, 0, 0.24], [0.14, 0.94, 0.06, 0.16], [-0.12, 0.92, -0.04, 0.17]].forEach(([dx, y, dz, r], i) => {
+      const s = new THREE.Mesh(new THREE.SphereGeometry(r, 6, 5), i % 2 ? leaf : leafDark);
+      s.position.set(x + dx, y, z + dz); G.add(s);
+    });
+  };
+  for (let x = -14.2; x <= -1.4; x += 2.4) planter(x, zWall + 1.45);
+  for (let x = -14.6; x <= -0.8; x += 2.2) calBox(0.04, 0.85, 0.04, frame, x, 0.42, zWall + 2.7, G);
+  rail(-15, zWall + 2.7, -0.4, zWall + 2.7, 0.85);
+
+  const wood = new THREE.MeshStandardMaterial({ color: srgbCol(0x6d5344), roughness: 0.65 });
+  const shade = new THREE.MeshStandardMaterial({ color: srgbCol(0xf7f4ee), roughness: 0.7, side: THREE.DoubleSide });
+  for (const z of [-12.2, -7.6, -3.2]) {
+    calBox(1.15, 0.06, 1.15, wood, 3.4, floorY + 0.74, z, G);
+    calBox(0.08, 0.7, 0.08, frame, 3.4, floorY + 0.38, z, G);
+    for (const [dx, dz] of [[-0.7, 0], [0.7, 0], [0, -0.7], [0, 0.7]]) {
+      calBox(0.34, 0.06, 0.34, frame, 3.4 + dx, floorY + 0.46, z + dz, G);
+    }
+    const u = new THREE.Mesh(new THREE.ConeGeometry(1.55, 0.28, 8), shade);
+    u.position.set(3.4, floorY + 2.45, z); G.add(u);
+  }
+
+  const bear = new THREE.Mesh(new THREE.CircleGeometry(0.55, 20), new THREE.MeshBasicMaterial({ map: calBearTex() }));
+  bear.position.set(0.22, floorY + 2.35, 5.0); bear.rotation.y = Math.PI / 2; bear.scale.set(0.75, 1.2, 1); G.add(bear);
+  const signCv = calCanvas(640, 80), sg = signCv.getContext('2d');
+  sg.clearRect(0, 0, 640, 80);
+  sg.fillStyle = '#24180f'; sg.font = '600 36px sans-serif'; sg.fillText('THE GOLDEN BEAR', 12, 52);
+  const signMap = calTex(signCv, false);
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 0.42), new THREE.MeshBasicMaterial({ map: signMap, transparent: true }));
+  sign.position.set(0.18, floorY + 2.5, 2.4); sign.rotation.y = Math.PI / 2; G.add(sign);
+
   grpOut.add(calBake(G));
 }
 
-// César Chávez Student Center, seen from Sproul: low glass bar, white folded roof, planter wall, brick plaza.
+// César Chávez Student Center. The aerial roof is red clay tile; the cafe glass is the east front.
 function calChavez(D, grpOut) {
-  const b = D.b.find(x => x.n && x.n.indexOf('Chavez') >= 0);
-  if (!b) return;
-  const ring = calPairs(b.o);
-  const floor = calTerrainY(-150, 208);
-  const yv = floor + 4.2, yp = yv + 1.25;
+  const S = calGBCFace(D);
+  if (!S) return;
+  const { ring } = S;
+  const grade = S.grade, wallTop = grade + 5.2;
   const G = new THREE.Group();
   const white = new THREE.Color(1, 1, 1);
-  const walls = calBatch(), skirt = calBatch();
-  calWalls(walls, ring, floor, yv, white, false, 8.5, 4.5, floor);
-  calWalls(skirt, ring, (x, z) => Math.min(floor - 0.02, calTerrainY(x, z) - 0.2), floor, white, false, 8, 4, floor);
-  const glass = calWinMat(calWindowTex({ bays: 6, floors: 1, px: 280, win: [0.015, 0.05, 0.985, 0.9], glass: ['#6d8796', '#1b2730'], mull: 3, lit: 0.4, seed: 23, band: '#f4f1ea' }), { roughness: 0.14, metalness: 0.06 });
-  G.add(calMesh(walls, glass));
-  const conc = new THREE.MeshStandardMaterial({ color: srgbCol(0xf3f0e8), roughness: 0.8 });
-  G.add(calMesh(skirt, conc));
-  const zs = ring.map(p => p[1]);
-  const zMin = Math.min.apply(null, zs), zMax = Math.max.apply(null, zs);
-  const spanAt = z => {
-    const xs = [];
-    for (let i = 0; i < ring.length; i++) {
-      const a = ring[i], c = ring[(i + 1) % ring.length];
-      if ((a[1] > z) === (c[1] > z)) continue;
-      xs.push(a[0] + (c[0] - a[0]) * (z - a[1]) / (c[1] - a[1]));
-    }
-    if (xs.length < 2) return null;
-    xs.sort((p, q) => p - q);
-    return [xs[0], xs[xs.length - 1]];
+  const skirtY = (x, z) => Math.min(wallTop - 0.4, calTerrainY(x, z) - 0.15);
+  const facesCafe = (a, b) => {
+    const e = calEdgeOut(ring, a, b);
+    return e.nx > 0.85 && e.mx > -160 && e.mz > 200 && e.mz < 228;
   };
-  const roof = calBatch(), bay = 4.4;
-  for (let z = zMin + 0.4; z < zMax - 0.8; z += bay) {
-    const z2 = Math.min(z + bay, zMax - 0.3), zm = (z + z2) / 2;
-    const s0 = spanAt(z + 0.15), s1 = spanAt(zm), s2 = spanAt(z2 - 0.15);
-    if (!s0 || !s1 || !s2) continue;
-    const x0 = Math.max(s0[0], s1[0], s2[0]) + 0.35;
-    const x1 = Math.min(s0[1], s1[1], s2[1]) - 0.2;
-    if (x1 - x0 < 8) continue;
-    const tileC = srgbCol(0xc45c3a);
-    calTri(roof, [x0, yv, z], [x0, yp, zm], [x1, yp, zm], tileC);
-    calTri(roof, [x0, yv, z], [x1, yp, zm], [x1, yv, z], tileC);
-    calTri(roof, [x0, yp, zm], [x0, yv, z2], [x1, yv, z2], tileC);
-    calTri(roof, [x0, yp, zm], [x1, yv, z2], [x1, yp, zm], tileC);
-    if (x1 < -166) calTri(roof, [x1, yv, z], [x1, yp, zm], [x1, yv, z2], white, false);
-  }
-  G.add(calMesh(roof, new THREE.MeshStandardMaterial({ color: srgbCol(0xf7f5f1), vertexColors: true, roughness: 0.7, side: THREE.DoubleSide })));
-  const A = calArea(ring);
-  const hedge = new THREE.MeshStandardMaterial({ color: srgbCol(0x3f6b34), roughness: 0.9 });
+  const block = new THREE.MeshStandardMaterial({ color: srgbCol(0xd7d2c6), roughness: 0.94 });
+  const solid = calBatch();
+  calWalls(solid, ring, skirtY, wallTop, white, false, 8, 2.6, 0, (a, b) => !facesCafe(a, b));
+  G.add(calMesh(solid, block));
+  const above = calBatch();
+  calWalls(above, ring, grade + 4.35, wallTop, white, false, 8, 2.6, grade + 4.35, facesCafe);
+  G.add(calMesh(above, block));
+  // Repeated low gables along the real footprint: light planes, terracotta bargeboards,
+  // a deep south overhang, the white pedestrian bridge, and the louvered wing.
+  const folds = calBatch(), soff = calBatch(), light = srgbCol(0xe7e1d6), whiteC = new THREE.Color(1, 1, 1);
+  let minX = 1e9, maxX = -1e9;
+  for (const p of ring) { if (p[0] < minX) minX = p[0]; if (p[0] > maxX) maxX = p[0]; }
+  const spansAt = (x) => {
+    const zs = [];
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i], b = ring[(i + 1) % ring.length];
+      if ((a[0] <= x && b[0] > x) || (b[0] <= x && a[0] > x)) {
+        const t = (x - a[0]) / (b[0] - a[0]);
+        zs.push(a[1] + (b[1] - a[1]) * t);
+      }
+    }
+    zs.sort((p, q) => p - q);
+    const out = [];
+    for (let k = 0; k + 1 < zs.length; k += 2) if (zs[k + 1] - zs[k] > 6) out.push([zs[k], zs[k + 1]]);
+    return out;
+  };
+  const slope = (B, x0, y0, x1, y1, zN, zS, col) => {
+    calTri(B, [x0, y0, zN], [x0, y0, zS], [x1, y1, zS], col);
+    calTri(B, [x0, y0, zN], [x1, y1, zS], [x1, y1, zN], col);
+  };
+  const bays = Math.max(5, Math.round((maxX - minX) / 12));
+  const bay = (maxX - minX) / bays;
+  const lip = new THREE.MeshStandardMaterial({ color: srgbCol(0xa34732), roughness: 0.64 });
+  const glassM = new THREE.MeshStandardMaterial({ color: srgbCol(0x9eb4be), roughness: 0.12, metalness: 0.18, transparent: true, opacity: 0.55, side: THREE.DoubleSide });
+  let southEdge = null;
   for (let i = 0; i < ring.length; i++) {
-    const a = ring[i], c = ring[(i + 1) % ring.length];
-    const dx = c[0] - a[0], dz = c[1] - a[1], L = Math.hypot(dx, dz);
-    if (L < 7) continue;
-    let nx = dz / L, nz = -dx / L;
-    if (A < 0) { nx = -nx; nz = -nz; }
-    if (nx < 0.72) continue;
-    const yaw = Math.atan2(dx, dz);
-    const mx = (a[0] + c[0]) / 2 + nx * 3.4, mz = (a[1] + c[1]) / 2 + nz * 3.4;
-    const wall = new THREE.Mesh(new THREE.BoxGeometry(0.42, 1.15, L - 0.4), conc);
-    wall.position.set(mx, floor + 0.58, mz); wall.rotation.y = yaw; G.add(wall);
-    const bush = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.55, L - 1.2), hedge);
-    bush.position.set(mx, floor + 1.35, mz); bush.rotation.y = yaw; G.add(bush);
+    const e = calEdgeOut(ring, ring[i], ring[(i + 1) % ring.length]);
+    if (e.nz > 0.75 && e.L > 10 && (!southEdge || e.L > southEdge.L)) southEdge = e;
   }
-  const fin = new THREE.MeshStandardMaterial({ color: srgbCol(0xd8d2c4), roughness: 0.84 });
-  for (let z = 211; z <= 224; z += 0.9) {
-    const s = spanAt(z); if (!s) continue;
-    calBox(0.28, yv - floor - 0.15, 0.7, fin, s[1] + 0.45, floor + (yv - floor) / 2, z, G, false);
+  for (let i = 0; i < bays; i++) {
+    const xL = minX + i * bay, xR = xL + bay, xm = (xL + xR) / 2;
+    for (const sp of spansAt(xm)) {
+    const zN = sp[0] - 0.8, zS = sp[1] + 2.0, yv = wallTop + 0.12, yp = wallTop + 1.75;
+    slope(folds, xL, yv, xm, yp, zN, zS, light);
+    slope(folds, xm, yp, xR, yv, zN, zS, light);
+    slope(soff, xL, yv - 0.22, xm, yp - 0.22, zN, zS + 0.3, whiteC);
+    slope(soff, xm, yp - 0.22, xR, yv - 0.22, zN, zS + 0.3, whiteC);
+    const barge = (x0, y0, x1, y1, z) => {
+      const dx = x1 - x0, dy = y1 - y0, L = Math.hypot(dx, dy);
+      const m = new THREE.Mesh(new THREE.BoxGeometry(L, 0.32, 0.46), lip);
+      m.position.set((x0 + x1) / 2, (y0 + y1) / 2, z);
+      m.rotation.z = Math.atan2(dy, dx);
+      m.castShadow = true; G.add(m);
+    };
+    barge(xL, yv, xm, yp, zS); barge(xm, yp, xR, yv, zS);
+    barge(xL, yv, xm, yp, zN); barge(xm, yp, xR, yv, zN);
+    calBox(bay * 0.9, 1.15, 0.1, glassM, xm, wallTop - 0.65, sp[1] + 0.15, G, false);
+    }
+  }
+  G.add(calMesh(folds, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide })));
+  G.add(calMesh(soff, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, side: THREE.DoubleSide })));
+  if (southEdge) {
+    const bridge = new THREE.MeshStandardMaterial({ color: srgbCol(0xf6f3ee), roughness: 0.62 });
+    const yaw = Math.atan2(southEdge.nx, southEdge.nz);
+    const len = Math.min(southEdge.L - 1, 38);
+    const out = 3.4;
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(len, 0.55, 3.6), bridge);
+    deck.rotation.y = yaw;
+    deck.position.set(southEdge.mx + southEdge.nx * out, grade + 2.7, southEdge.mz + southEdge.nz * out);
+    deck.castShadow = true; G.add(deck);
+    const posts = Math.max(3, Math.round(len / 8));
+    for (let k = 0; k < posts; k++) {
+      const s = (k / (posts - 1) - 0.5) * (len - 1.4);
+      const x = southEdge.mx + southEdge.dx * s + southEdge.nx * out;
+      const z = southEdge.mz + southEdge.dz * s + southEdge.nz * out;
+      calBox(0.38, 2.7, 0.38, bridge, x, grade + 1.35, z, G);
+    }
+    const east = southEdge.dx > 0 ? 1 : -1;
+    const louver = new THREE.MeshStandardMaterial({ color: srgbCol(0xb9925c), roughness: 0.68 });
+    const nSlat = 18;
+    for (let k = 0; k < nSlat; k++) {
+      const s = east * (len * 0.22 + (k / (nSlat - 1)) * len * 0.28);
+      const x = southEdge.mx + southEdge.dx * s + southEdge.nx * 0.8;
+      const z = southEdge.mz + southEdge.dz * s + southEdge.nz * 0.8;
+      const slat = new THREE.Mesh(new THREE.BoxGeometry(0.16, 4.1, 0.85), louver);
+      slat.rotation.y = yaw; slat.position.set(x, grade + 2.7, z); slat.castShadow = true; G.add(slat);
+    }
   }
   grpOut.add(calBake(G));
 }
-// ── MLK Student Union: concrete frame, terracotta panels, rooftop steel sun-shade grid ──
+// MLK Student Union. The 2015 rebuild (Moore Ruble Yudell) kept the concrete upper floors and
+// added a two-storey glass room on the Lower Sproul side plus a glazed shopfront on Bancroft.
+// Palette from the project description: board-formed concrete, warm terracotta, glass, metal.
 const MLK_NAME = 'Martin Luther King Jr. Student Union';
 function calMLK(D, grpOut) {
   const b = D.b.find(x => x.n === MLK_NAME); if (!b) return;
-  const grp = new THREE.Group();
-  const [cx, cz, W, L, ang] = [-152.2, 287.2, 54.8, 56, -8.83];      // main block (from the footprint's oriented box)
-  const G = new THREE.Group(); G.position.set(cx, calTerrainY(cx, cz), cz); G.rotation.y = -THREE.MathUtils.degToRad(ang); grp.add(G);
-  const BASE = 6, MID = 17, TOP = 21.5, BAY = W / 16;
-  const hw = W / 2, hl = L / 2, rect = [[-hw, -hl], [hw, -hl], [hw, hl], [-hw, hl]];
-  const white = srgbCol(0xffffff);
-  // terracotta floors: windows and timber-slat screens between the columns (3 floors per tile, 2 bays wide)
-  const cv = calCanvas(512, 512), g = cv.getContext('2d'), lc = calCanvas(512, 512), l = lc.getContext('2d'), R = envRng(31);
-  g.fillStyle = '#8d3c34'; g.fillRect(0, 0, 512, 512); l.fillStyle = '#000'; l.fillRect(0, 0, 512, 512);
-  for (let i = 0; i < 4000; i++) { g.fillStyle = `rgba(0,0,0,${R() * 0.08})`; g.fillRect(R() * 512, R() * 512, 2, 2); }
-  for (let f = 0; f < 3; f++) for (let bay = 0; bay < 2; bay++) {
-    const x0 = bay * 256, y0 = 512 - (f + 1) * 170.7;
-    g.strokeStyle = 'rgba(60,20,15,0.35)'; g.lineWidth = 2; g.strokeRect(x0 + 6, y0 + 6, 244, 158);
-    const kind = R();
-    if (kind < 0.55) {            // tall window pair
-      for (const wx of [40, 140]) {
-        const gr = g.createLinearGradient(0, y0 + 25, 0, y0 + 150); gr.addColorStop(0, '#7d8f99'); gr.addColorStop(1, '#25303a');
-        g.fillStyle = gr; g.fillRect(x0 + wx, y0 + 25, 76, 125); g.strokeStyle = '#d8d2c6'; g.lineWidth = 4; g.strokeRect(x0 + wx, y0 + 25, 76, 125);
-        g.beginPath(); g.moveTo(x0 + wx, y0 + 85); g.lineTo(x0 + wx + 76, y0 + 85); g.stroke();
-        if (R() < 0.55) { l.fillStyle = '#ffd8a0'; l.fillRect(x0 + wx + 3, y0 + 28, 70, 119); }
-      }
-    } else if (kind < 0.8) {      // timber slat screen
-      g.fillStyle = '#6e4632'; g.fillRect(x0 + 30, y0 + 20, 196, 135);
-      for (let x = 30; x < 226; x += 9) { g.fillStyle = x % 18 ? '#8a5a3e' : '#5a3826'; g.fillRect(x0 + x, y0 + 20, 6, 135); }
-    } else {                      // small window high in a plain panel
-      g.fillStyle = '#2d3a44'; g.fillRect(x0 + 70, y0 + 30, 116, 60); g.strokeStyle = '#d8d2c6'; g.lineWidth = 4; g.strokeRect(x0 + 70, y0 + 30, 116, 60);
-      if (R() < 0.5) { l.fillStyle = '#ffd8a0'; l.fillRect(x0 + 73, y0 + 33, 110, 54); }
-    }
-  }
-  const midMat = calWinMat({ map: calTex(cv), lit: calTex(lc) }, { roughness: 0.85 });
-  // top floor: ribbed precast concrete
-  const tc = calCanvas(256, 256), t = tc.getContext('2d');
-  t.fillStyle = '#d3cdc1'; t.fillRect(0, 0, 256, 256);
-  for (let x = 0; x < 256; x += 32) { t.fillStyle = '#bdb6a9'; t.fillRect(x, 0, 6, 256); t.fillStyle = '#e2ddd3'; t.fillRect(x + 6, 0, 4, 256); }
-  t.fillStyle = '#b1aa9d'; t.fillRect(0, 248, 256, 8);
-  const topMat = new THREE.MeshStandardMaterial({ map: calTex(tc), vertexColors: true, roughness: 0.9 });
-  const glass = calWinMat(calWindowTex({ bays: 4, floors: 1, glass: ['#8296a2', '#26323c'], win: [0.03, 0.03, 0.97, 0.97], mull: 2, lit: 0.8, seed: 41, band: '#bfc2c2' }), { roughness: 0.25 });
-  const B1 = calBatch(); calWalls(B1, rect, BASE, MID, white, false, BAY * 2, MID - BASE, BASE); G.add(calMesh(B1, midMat));
-  const B2 = calBatch(); calWalls(B2, rect, MID, TOP, white, false, BAY, TOP - MID, MID); G.add(calMesh(B2, topMat));
-  const B3 = calBatch(); calCap(B3, rect, [], BASE, srgbCol(0xc9c3b7), false); calCap(B3, rect, [], TOP + 0.9, srgbCol(0x8f8d88));
-  calWalls(B3, rect, TOP, TOP + 0.9, srgbCol(0xc9c3b7)); G.add(calMesh(B3, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 })));
-  // glass ground floor on the real footprint (includes the store pavilion), recessed behind the columns
   const ring = calPairs(b.o);
-  const B4 = calBatch(); calWalls(B4, ring, 0, BASE, white, false, 7.2, BASE); calCap(B4, ring, [], BASE + 0.02, srgbCol(0xb7b2a8));
-  grp.add(calMesh(B4, glass));
-  // the concrete frame: full-height columns and floor-edge bands
-  const conc = new THREE.MeshStandardMaterial({ color: srgbCol(0xe7e2d8), roughness: 0.72 });
-  for (const [ax, az, bx, bz, nx, nz] of [[-hw, -hl, hw, -hl, 0, -1], [hw, -hl, hw, hl, 1, 0], [hw, hl, -hw, hl, 0, 1], [-hw, hl, -hw, -hl, -1, 0]]) {
-    const len = Math.hypot(bx - ax, bz - az), n = Math.round(len / BAY);
-    for (let k = 0; k <= n; k++) {
-      const x = ax + (bx - ax) * k / n + nx * 0.45, z = az + (bz - az) * k / n + nz * 0.45;
-      calBox(nx ? 1.0 : 0.75, TOP + 0.9, nx ? 0.75 : 1.0, conc, x, (TOP + 0.9) / 2, z, G);
+  const floor = calFootY(ring);
+  const H = b.h || 20.4, gH = 4.8, fH = (H - gH) / 4;
+  const G = new THREE.Group();
+  const white = new THREE.Color(1, 1, 1);
+  const conc = new THREE.MeshStandardMaterial({ color: srgbCol(0xe4ded2), roughness: 0.76 });
+  const glass = calWinMat(calWindowTex({
+    bays: 1, floors: 1, px: 96, win: [0.03, 0.05, 0.97, 0.94],
+    glass: ['#9eb4be', '#24323c'], band: '#cfc8bc', mull: 2, lit: 0.55, seed: 41,
+  }), { roughness: 0.16, metalness: 0.14 });
+  const upper = calWinMat(calMlkStripeTex(), { roughness: 0.62 });
+  const skirt = calBatch();
+  calWalls(skirt, ring, (x, z) => Math.min(floor, calTerrainY(x, z) - 0.15), floor, white, false, 8, 4, floor);
+  G.add(calMesh(skirt, conc));
+  const gnd = calBatch();
+  calWalls(gnd, ring, floor, floor + gH, white, false, 7.2, gH, floor);
+  G.add(calMesh(gnd, glass));
+  const up = calBatch();
+  calWalls(up, ring, floor + gH, floor + H, white, false, 6.4, fH, floor + gH);
+  G.add(calMesh(up, upper));
+  const cap = calBatch();
+  calWalls(cap, ring, floor + H, floor + H + 0.65, srgbCol(0xc9c3b6));
+  calCap(cap, ring, [], floor + H + 0.65, srgbCol(0xb7b2a6));
+  G.add(calMesh(cap, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86 })));
+  let west = null, south = null, north = null;
+  const easts = [];
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i], c = ring[(i + 1) % ring.length];
+    const e = calEdgeOut(ring, a, c);
+    if (e.nx < -0.8 && (!west || e.L > west.L)) west = e;
+    if (e.nx > 0.75 && e.L > 18) easts.push(e);
+    if (e.nz > 0.85 && e.L > 12 && (!south || e.L > south.L)) south = e;
+    if (e.nz < -0.8 && e.L > 14 && (!north || e.L > north.L)) north = e;
+    if (e.L < 8 || e.nx < -0.8) continue;
+    const n = Math.max(1, Math.round(e.L / 7.5));
+    for (let k = 0; k < n; k++) {
+      const t = (k + 0.5) / n;
+      const x = a[0] + (c[0] - a[0]) * t + e.nx * 0.32;
+      const z = a[1] + (c[1] - a[1]) * t + e.nz * 0.32;
+      calBox(0.46, H - gH, 0.46, conc, x, floor + gH + (H - gH) / 2, z, G);
     }
-    for (const y of [BASE, MID]) calBox(nx ? 0.5 : len + 1, 0.55, nx ? len + 1 : 0.5, conc, (ax + bx) / 2 + nx * 0.3, y, (az + bz) / 2 + nz * 0.3, G);
   }
-  // rooftop steel sun-shade grid, overhanging the facades
-  const steel = new THREE.MeshStandardMaterial({ color: srgbCol(0xb9bcbf), metalness: 0.6, roughness: 0.4 });
-  const GY = TOP + 4.2, OV = 3.5;
-  for (let x = -hw - OV; x <= hw + OV + 0.01; x += 1.1) calBox(0.12, 0.22, L + 2 * OV, steel, x, GY, 0, G, false);
-  for (let z = -hl - OV; z <= hl + OV + 0.01; z += BAY) calBox(W + 2 * OV, 0.35, 0.18, steel, 0, GY - 0.28, z, G);
-  for (let x = -hw; x <= hw + 0.01; x += BAY * 2) for (let z = -hl; z <= hl + 0.01; z += BAY * 2) calBox(0.25, GY - TOP - 0.9, 0.25, steel, x, (GY + TOP + 0.9) / 2, z, G);
-  // broad steps up from Sproul Plaza on the east side
-  for (let s = 0; s < 5; s++) calBox(2.2 - s * 0.4, 0.18 * (s + 1), 18, conc, hw + 3.2 - s * 0.4, 0.09 * (s + 1), -6, G, false);
-  grpOut.add(calBake(grp));
-  calMLKApproach(grpOut);
-}
-// Bancroft, the gray road in front of the plaza. North of it is the brick-then-gray walk.
-function calMLKApproach(grpOut) {
-  const road = new THREE.MeshStandardMaterial({ color: srgbCol(0x8a8c90), roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -8 });
-  grpOut.add(calPlazaSheet(-175, 326, -28, 455, road, 0.22));
-  const pole = new THREE.MeshStandardMaterial({ color: srgbCol(0xe7e2d8), roughness: 0.5 });
-  const capM = new THREE.MeshStandardMaterial({ color: srgbCol(0xf3efe6), roughness: 0.4 });
-  const drop = (x, z) => {
-    if (calHeightAt(x, z) > 0) return;
-    const y = calTerrainY(x, z);
-    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.16, 0.7, 10), pole);
-    shaft.position.set(x, y + 0.35, z); shaft.castShadow = true; grpOut.add(shaft);
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), capM);
-    cap.position.set(x, y + 0.74, z); grpOut.add(cap);
+  const terra = new THREE.MeshStandardMaterial({ color: srgbCol(0xc46b45), roughness: 0.62 });
+  const metal = new THREE.MeshStandardMaterial({ color: srgbCol(0x8e9296), metalness: 0.4, roughness: 0.38 });
+  const pavilion = new THREE.MeshStandardMaterial({ color: srgbCol(0x9bb0b8), roughness: 0.08, metalness: 0.22, transparent: true, opacity: 0.48, side: THREE.DoubleSide });
+  const glassBar = (e, depth, height, shed, fasciaMat) => {
+    if (!e) return;
+    const len = Math.max(8, e.L - 1.4);
+    const yaw = Math.atan2(e.nx, e.nz);
+    const ox = e.mx + e.nx * (depth * 0.5 + 0.35), oz = e.mz + e.nz * (depth * 0.5 + 0.35);
+    const base = Math.min(floor, calTerrainY(ox, oz));
+    const body = new THREE.Mesh(new THREE.BoxGeometry(len, height, depth), pavilion);
+    body.rotation.y = yaw;
+    body.position.set(ox, base + height / 2, oz);
+    body.castShadow = true; G.add(body);
+    const fascia = new THREE.Mesh(new THREE.BoxGeometry(len + 0.8, 0.55, depth + 1.3), fasciaMat || terra);
+    fascia.rotation.y = yaw;
+    fascia.position.set(e.mx + e.nx * (depth * 0.5 + 0.55), base + height + 0.2, e.mz + e.nz * (depth * 0.5 + 0.55));
+    fascia.castShadow = true; G.add(fascia);
+    const bays = Math.max(3, Math.round(len / 3.3));
+    for (let k = 0; k <= bays; k++) {
+      const s = (k / bays - 0.5) * len;
+      const x = e.mx + e.dx * s + e.nx * (depth + 0.15);
+      const z = e.mz + e.dz * s + e.nz * (depth + 0.15);
+      calBox(0.12, height, 0.12, metal, x, base + height / 2, z, G, false);
+    }
+    if (!shed) return;
+    const roof = calBatch(), col = new THREE.Color(1, 1, 1);
+    const half = len / 2, yIn = base + height + 0.15, yOut = yIn - 1.15;
+    const P = (s, o, y) => [e.mx + e.dx * s + e.nx * o, y, e.mz + e.dz * s + e.nz * o];
+    calTri(roof, P(-half, 0.5, yIn), P(half, 0.5, yIn), P(half, depth + 1.1, yOut), col);
+    calTri(roof, P(-half, 0.5, yIn), P(half, depth + 1.1, yOut), P(-half, depth + 1.1, yOut), col);
+    G.add(calMesh(roof, new THREE.MeshStandardMaterial({ color: srgbCol(0x3a4046), vertexColors: true, roughness: 0.45, metalness: 0.2, side: THREE.DoubleSide })));
   };
-  for (const z of [308, 290, 272, 254]) for (let x = -120; x <= -92; x += 6) drop(x, z);
-  const bark = new THREE.MeshStandardMaterial({ color: srgbCol(0x6a5344), roughness: 0.9 });
-  const leaf = new THREE.MeshStandardMaterial({ color: srgbCol(0xc4a15a), roughness: 0.85, flatShading: true });
-  for (const [x, z] of [[-88, 300], [-88, 284], [-88, 268], [-88, 252], [-88, 236], [-88, 220]]) {
-    if (calHeightAt(x, z) > 0) continue;
-    const y = calTerrainY(x, z);
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.26, 2.2, 7), bark);
-    trunk.position.set(x, y + 1.1, z); trunk.castShadow = true; grpOut.add(trunk);
-    const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(1.35, 0), leaf);
-    crown.scale.set(1.8, 0.7, 1.5); crown.position.set(x, y + 2.7, z); crown.castShadow = true; grpOut.add(crown);
+  const roofGray = new THREE.MeshStandardMaterial({ color: srgbCol(0x8d9399), metalness: 0.45, roughness: 0.4 });
+  glassBar(west, 6.4, 7.6, false);
+  glassBar(south, 6.8, 8.4, false, roofGray);
+  for (const e of easts) calMlkTrellis(G, e, floor + H + 0.7, metal);
+  // The plaza stair up from Lower Sproul is calDeckSteps, so this face stays a wall.
+  grpOut.add(calBake(G));
+}
+
+// Vertical red and off-white bays, one window in the light bay. Repeats along the upper floors.
+function calMlkStripeTex() {
+  const px = 128, cv = calCanvas(px * 2, px), g = cv.getContext('2d');
+  const lc = calCanvas(px * 2, px), l = lc.getContext('2d');
+  g.fillStyle = '#b84332'; g.fillRect(0, 0, px, px);
+  g.fillStyle = '#c75a42'; g.fillRect(px * 0.08, px * 0.06, px * 0.84, px * 0.88);
+  g.fillStyle = '#e6e1d6'; g.fillRect(px, 0, px, px);
+  g.fillStyle = '#f3f0e8'; g.fillRect(px + 6, 5, px - 12, px - 10);
+  const x0 = px * 1.22, y0 = px * 0.18, w = px * 0.56, h = px * 0.62;
+  const gr = g.createLinearGradient(0, y0, 0, y0 + h);
+  gr.addColorStop(0, '#b7c6ce'); gr.addColorStop(1, '#31424c');
+  g.fillStyle = gr; g.fillRect(x0, y0, w, h);
+  g.strokeStyle = '#f7f4ee'; g.lineWidth = 4; g.strokeRect(x0, y0, w, h);
+  g.strokeStyle = 'rgba(255,255,255,0.7)'; g.lineWidth = 2;
+  g.beginPath(); g.moveTo(x0 + w * 0.5, y0); g.lineTo(x0 + w * 0.5, y0 + h); g.stroke();
+  g.beginPath(); g.moveTo(x0, y0 + h * 0.45); g.lineTo(x0 + w, y0 + h * 0.45); g.stroke();
+  l.fillStyle = '#000'; l.fillRect(0, 0, px * 2, px);
+  l.fillStyle = '#ffd7a4'; l.fillRect(x0 + 3, y0 + 3, w * 0.46, h * 0.4);
+  return { map: calTex(cv), lit: calTex(lc) };
+}
+
+// Open steel frame above the roof, the part that breaks the flat silhouette.
+function calMlkTrellis(G, east, yBase, metal) {
+  if (!east) return;
+  const yaw = Math.atan2(east.nx, east.nz);
+  const span = Math.min(east.L - 6, 56);
+  const steel = new THREE.MeshStandardMaterial({ color: srgbCol(0xd8dce0), metalness: 0.6, roughness: 0.32 });
+  for (const inset of [1.6, 9, 18]) {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(span, 0.18, 0.28), steel);
+    rail.rotation.y = yaw;
+    rail.position.set(east.mx - east.nx * inset, yBase + 3.1, east.mz - east.nz * inset);
+    rail.castShadow = true; G.add(rail);
   }
-  const bush = new THREE.MeshStandardMaterial({ color: srgbCol(0x3f6a34), roughness: 0.9, flatShading: true });
-  const shrub = new THREE.Mesh(new THREE.IcosahedronGeometry(1.05, 0), bush);
-  shrub.scale.set(1.5, 0.65, 1.2);
-  shrub.position.set(-116, calTerrainY(-116, 300) + 0.65, 300);
-  shrub.castShadow = true;
-  grpOut.add(shrub);
+  for (let k = 0; k < 8; k++) {
+    const s = (k / 7 - 0.5) * span;
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 20), steel);
+    beam.rotation.y = yaw;
+    beam.position.set(east.mx + east.dx * s - east.nx * 9, yBase + 3.1, east.mz + east.dz * s - east.nz * 9);
+    beam.castShadow = true; G.add(beam);
+    calBox(0.18, 3.1, 0.18, metal, east.mx + east.dx * s - east.nx * 1.6, yBase + 1.55, east.mz + east.dz * s - east.nz * 1.6, G, false);
+    calBox(0.18, 3.1, 0.18, metal, east.mx + east.dx * s - east.nx * 18, yBase + 1.55, east.mz + east.dz * s - east.nz * 18, G, false);
+  }
+}
+
+// Planters and bollards along MLK's Lower Sproul face, on the light sidewalk and the brick.
+function calMlkPlaza(grpOut) {
+  const G = new THREE.Group();
+  const pole = new THREE.MeshStandardMaterial({ color: srgbCol(0xf4f1ea), roughness: 0.5 });
+  const pot = new THREE.MeshStandardMaterial({ color: srgbCol(0xd9d4ca), roughness: 0.82 });
+  const soil = new THREE.MeshStandardMaterial({ color: srgbCol(0x6b4c34), roughness: 0.95 });
+  const leaf = new THREE.MeshStandardMaterial({ color: srgbCol(0x3c7436), roughness: 0.86 });
+  // One row across the brick path at the Bancroft end, where the marked circles sit.
+  // Offsets are metres across the path: negative toward MLK, positive toward the grass.
+  const line = [[-109, 329.1], [-109.4, 326.2], [-110.9, 317.6]];
+  let remain = 4.8, ux = 0, uz = -1, px = line[0][0], pz = line[0][1];
+  for (let i = 0; i < line.length - 1 && remain > 0; i++) {
+    const dx = line[i + 1][0] - line[i][0], dz = line[i + 1][1] - line[i][1], L = Math.hypot(dx, dz);
+    ux = dx / L; uz = dz / L;
+    const step = Math.min(remain, L);
+    px = line[i][0] + ux * step; pz = line[i][1] + uz * step;
+    remain -= step;
+  }
+  const rx = -uz, rz = ux;
+  for (const off of [-4.61, -3.28, -1.56, 0.16, 1.64, 3.36, 5.23, 7.19]) {
+    const x = px + rx * off, z = pz + rz * off, y = calTerrainY(x, z);
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 0.92, 10), pole);
+    m.position.set(x, y + 0.46, z); m.castShadow = true; G.add(m);
+  }
+  for (let z = 274; z <= 316; z += 14) {
+    const x = -191.4, y = calTerrainY(x, z);
+    calBox(1.8, 0.4, 1.2, pot, x, y + 0.2, z, G, false);
+    calBox(1.4, 0.08, 0.85, soil, x, y + 0.44, z, G, false);
+    for (const [dx, dz, r] of [[-0.32, 0.12, 0.3], [0.28, -0.08, 0.36], [0.02, 0.16, 0.2]]) {
+      const s = new THREE.Mesh(new THREE.SphereGeometry(r, 8, 6), leaf);
+      s.scale.y = 0.7; s.position.set(x + dx, y + 0.58, z + dz); s.castShadow = true; G.add(s);
+    }
+  }
+  grpOut.add(calBake(G));
 }
 
 // One storey of punched stone windows. The wall UV repeats this once per floor and once per bay.
@@ -618,142 +837,170 @@ function calDwinelle(D, grpOut) {
   baked.name = 'dwinelle';
   grpOut.add(baked);
 }
-// Sproul Hall from the plaza: stone wings, punched windows, four-column portico, pediment, red tile roof.
-function calSproulHall(grpOut) {
-  const cx = -82, cz = 236;
+// Oriented box of a ring. ang is the calHipRoof yaw whose local x follows the longest edge.
+function calObb(ring) {
+  let best = null;
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i], b = ring[(i + 1) % ring.length];
+    const dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz);
+    if (L < 1) continue;
+    if (!best || L > best.L) best = { ax: dx / L, az: dz / L, L };
+  }
+  const ax = best.ax, az = best.az, px = -az, pz = ax;
+  let minA = 1e9, maxA = -1e9, minP = 1e9, maxP = -1e9;
+  for (const q of ring) {
+    const al = q[0] * ax + q[1] * az, pp = q[0] * px + q[1] * pz;
+    if (al < minA) minA = al; if (al > maxA) maxA = al;
+    if (pp < minP) minP = pp; if (pp > maxP) maxP = pp;
+  }
+  const ca = (minA + maxA) / 2, cp = (minP + maxP) / 2;
+  return { cx: ca * ax + cp * px, cz: ca * az + cp * pz, w: maxA - minA, d: maxP - minP, ang: Math.atan2(az, ax) * 180 / Math.PI };
+}
+function calEdgeOut(ring, a, b) {
+  const [cx, cz] = calCentroid(ring);
+  const dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz) || 1;
+  const mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2;
+  let nx = dz / L, nz = -dx / L;
+  if ((mx - cx) * nx + (mz - cz) * nz < 0) { nx = -nx; nz = -nz; }
+  return { dx: dx / L, dz: dz / L, nx, nz, L, mx, mz };
+}
+// Sproul Hall on its OSM outline. The portico and Mario Savio steps sit on the real west colonnade.
+function calSproulHall(D, grpOut) {
+  const m = D.m && D.m.sproul;
+  if (!m || !m.col) return;
+  const ring = calPairs(m.o);
+  const [a0, b0, nrm] = m.col;
+  const doorX = (a0[0] + b0[0]) / 2, doorZ = (a0[1] + b0[1]) / 2;
+  const floor = calTerrainY(doorX, doorZ);
+  const nF = 3, floorH = 3.6, baseH = 1.25;
+  const y0 = floor + baseH, y1 = y0 + nF * floorH;
   const G = new THREE.Group();
-  G.position.set(cx, calTerrainY(cx, cz), cz);
-  G.rotation.y = -Math.PI / 2;                         // local +z faces west, onto Sproul Plaza
-  const W = 62, D = 22, hw = W / 2, hd = D / 2;
-  const rect = [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]];
-  const nF = 3, floorH = 3.85, baseH = 1.4;
-  const y0 = baseH, y1 = y0 + nF * floorH;
-  const stoneC = srgbCol(0xe7e3d9), white = srgbCol(0xffffff);
+  const stoneC = srgbCol(0xe7e3d9), white = new THREE.Color(1, 1, 1);
   const stone = new THREE.MeshStandardMaterial({ color: srgbCol(0xe8e4da), roughness: 0.74 });
   const portico = new THREE.MeshStandardMaterial({ color: srgbCol(0xf7f4ee), roughness: 0.58, side: THREE.DoubleSide });
   const base = calBatch();
-  calWalls(base, rect, 0, y0, stoneC, false, 6, y0, 0);
-  G.add(calMesh(base, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86 })));
+  calWalls(base, ring, (x, z) => Math.min(y0, calTerrainY(x, z) - 0.15), y0, stoneC, false, 8, 4, floor);
+  G.add(calMesh(base, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.84 })));
   const face = calBatch();
-  calWalls(face, rect, y0, y1, white, false, 3.55, floorH, y0);
+  calWalls(face, ring, y0, y1, white, false, 3.55, floorH, y0);
   G.add(calMesh(face, calWinMat(calSproulWinTex(), { roughness: 0.8 })));
   const corn = calBatch();
-  calWalls(corn, rect, y1, y1 + 0.72, stoneC, false, 8, 0.72, y1);
+  calWalls(corn, ring, y1, y1 + 0.7, stoneC, false, 8, 0.7, y1);
   G.add(calMesh(corn, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.76 })));
-  calBox(W + 1.4, 0.38, 1.2, stone, 0, y1 + 0.62, hd + 0.28, G, false);
-  const pitch = 0.5;
+  const obb = calObb(ring);
   const hip = calBatch();
-  calHipRoof(hip, [0, 0, W, D, 0], y1 + 0.72, pitch, 0xffffff);
+  calHipRoof(hip, [obb.cx, obb.cz, obb.w, obb.d, obb.ang], y1 + 0.7, 0.45, 0xffffff);
   G.add(calMesh(hip, new THREE.MeshStandardMaterial({ map: calTileTex(), vertexColors: true, roughness: 0.74, flatShading: true, side: THREE.DoubleSide })));
-  const rh = Math.min(W / 2 + 0.6, D / 2 + 0.6) * pitch, ridge = y1 + 0.72 + rh;
-  const ant = new THREE.MeshStandardMaterial({ color: srgbCol(0xb4bac0), metalness: 0.55, roughness: 0.38 });
-  const ax = 6.2;
-  calCyl([ax, ridge - 0.15, 0.2], [ax, ridge + 6.8, 0.2], 0.065, ant, G, 6);
-  calCyl([ax, ridge + 6.6, 0.2], [ax, ridge + 8.1, 0.2], 0.03, ant, G, 4);
-  for (const h of [2.2, 3.8, 5.4]) {
-    calCyl([ax - 1.25, ridge + h, 0.2], [ax + 1.25, ridge + h, 0.2], 0.032, ant, G, 4);
-    calCyl([ax, ridge + h, -0.55], [ax, ridge + h, 0.95], 0.026, ant, G, 4);
-  }
-  // wide shallow flight across the central front, deepest step lowest
-  const nStep = 6, stepW = 40, rise = 0.18, tread = 1.05, run = 6.4 + nStep * tread;
+  const ex = b0[0] - a0[0], ez = b0[1] - a0[1], span = Math.hypot(ex, ez);
+  const P = new THREE.Group();
+  P.position.set(doorX, floor, doorZ);
+  P.rotation.y = Math.atan2(nrm[0], nrm[1]);
+  const nStep = 5, stepW = Math.min(28, span + 10), rise = 0.16, tread = 0.72, run = 2.4 + nStep * tread;
   for (let s = 0; s < nStep; s++) {
-    const depth = run - s * tread, yTop = rise * (s + 1);
-    calBox(stepW, yTop, depth, stone, 0, yTop / 2, hd + depth / 2 - 0.02, G, false);
+    const depth = run - s * tread, h = rise * (s + 1);
+    calBox(stepW, h, depth, stone, 0, h / 2, depth / 2, P, false);
   }
   const foot = rise * nStep;
   const door = new THREE.MeshStandardMaterial({ color: srgbCol(0x243038), roughness: 0.35, metalness: 0.08 });
-  calBox(4.2, 3.5, 0.18, door, 0, foot + 1.9, hd + 0.16, G, false);
-  const xs = [-6.3, -2.1, 2.1, 6.3], r = 0.74, shaft = 9.05, zc = hd + 4.6;
+  calBox(3.6, 3.2, 0.16, door, 0, foot + 1.7, 0.12, P, false);
+  const xs = [-4.8, -1.6, 1.6, 4.8], r = 0.62, shaft = 8.4, zc = 3.4;
   for (const x of xs) {
-    calBox(r * 2.35, 0.4, r * 2.35, portico, x, foot + 0.2, zc, G);
-    const col = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.86, r, shaft, 18), portico);
-    col.position.set(x, foot + 0.4 + shaft / 2, zc); col.castShadow = true; G.add(col);
-    calBox(r * 2.55, 0.5, r * 2.55, portico, x, foot + 0.4 + shaft + 0.26, zc, G);
+    calBox(r * 2.2, 0.35, r * 2.2, portico, x, foot + 0.18, zc, P);
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.86, r, shaft, 16), portico);
+    col.position.set(x, foot + 0.35 + shaft / 2, zc); col.castShadow = true; P.add(col);
+    calBox(r * 2.4, 0.42, r * 2.4, portico, x, foot + 0.35 + shaft + 0.22, zc, P);
   }
-  const beamY = foot + 0.4 + shaft + 0.78;
-  calBox(16.6, 1.4, 3.1, portico, 0, beamY, zc - 0.1, G);
-  const name = new THREE.Mesh(new THREE.PlaneGeometry(7.4, 0.72), new THREE.MeshBasicMaterial({ map: calSproulNameTex() }));
-  name.position.set(0, beamY + 0.02, zc + 1.5); G.add(name);
+  const beamY = foot + 0.35 + shaft + 0.7;
+  calBox(12.8, 1.15, 2.4, portico, 0, beamY, zc - 0.15, P);
+  const name = new THREE.Mesh(new THREE.PlaneGeometry(6.6, 0.64), new THREE.MeshBasicMaterial({ map: calSproulNameTex() }));
+  name.position.set(0, beamY + 0.02, zc + 1.05); P.add(name);
   const ped = calBatch(), wc = new THREE.Color(1, 1, 1);
-  const py = beamY + 0.7, pz = zc + 1.35, pw = 9.1, riseP = 3.05;
+  const py = beamY + 0.55, pz = zc + 0.95, pw = 7.2, riseP = 2.4;
   calTri(ped, [-pw, py, pz], [pw, py, pz], [0, py + riseP, pz], wc, false);
-  calTri(ped, [pw, py, pz - 1.55], [-pw, py, pz - 1.55], [0, py + riseP, pz - 0.5], wc, false);
-  calTri(ped, [-pw, py, pz], [0, py + riseP, pz], [0, py + riseP, pz - 0.5], wc, false);
-  calTri(ped, [-pw, py, pz], [0, py + riseP, pz - 0.5], [-pw, py, pz - 1.55], wc, false);
-  calTri(ped, [pw, py, pz], [pw, py, pz - 1.55], [0, py + riseP, pz - 0.5], wc, false);
-  calTri(ped, [pw, py, pz], [0, py + riseP, pz - 0.5], [0, py + riseP, pz], wc, false);
-  G.add(calMesh(ped, portico));
-  const shrub = new THREE.MeshStandardMaterial({ color: srgbCol(0x3d6830), roughness: 0.92, flatShading: true });
-  const grass = new THREE.MeshStandardMaterial({ color: srgbCol(0x5d8a3e), roughness: 1 });
-  const spike = new THREE.MeshStandardMaterial({ color: srgbCol(0x6e8f46), roughness: 0.82 });
-  for (const side of [-1, 1]) {
-    const x = side * 22.5;
-    const pad = new THREE.Mesh(new THREE.PlaneGeometry(9.2, 3.6), grass);
-    pad.rotation.x = -Math.PI / 2; pad.position.set(x, 0.1, hd + 1.5); G.add(pad);
-    for (let i = 0; i < 4; i++) {
-      const sh = new THREE.Mesh(new THREE.IcosahedronGeometry(0.72, 0), shrub);
-      sh.scale.set(1.35, 0.5, 1.05);
-      sh.position.set(x - 2.6 + i * 1.8, 0.42, hd + 1.15 + (i % 2) * 0.7);
-      sh.castShadow = true; G.add(sh);
+  calTri(ped, [pw, py, pz - 1.2], [-pw, py, pz - 1.2], [0, py + riseP, pz - 0.4], wc, false);
+  calTri(ped, [-pw, py, pz], [0, py + riseP, pz], [0, py + riseP, pz - 0.4], wc, false);
+  calTri(ped, [-pw, py, pz], [0, py + riseP, pz - 0.4], [-pw, py, pz - 1.2], wc, false);
+  calTri(ped, [pw, py, pz], [pw, py, pz - 1.2], [0, py + riseP, pz - 0.4], wc, false);
+  calTri(ped, [pw, py, pz], [0, py + riseP, pz - 0.4], [0, py + riseP, pz], wc, false);
+  P.add(calMesh(ped, portico));
+  const hedge = new THREE.MeshStandardMaterial({ color: srgbCol(0x3d6830), roughness: 0.9 });
+  for (const side of [-1, 1]) calBox(4.2, 0.7, 1.1, hedge, side * (span * 0.5 + 2.4), 0.4, 1.6, P, false);
+  G.add(P);
+  grpOut.add(calBake(G));
+}
+// Ludwig's Fountain, on its OSM point in the middle of Upper Sproul. No compass disc.
+function calLudwig(grpOut) {
+  const f = (CAL_DATA.fountains || []).find(q => q.n && q.n.indexOf('Ludwig') >= 0);
+  const fx = f ? f.c[0] : -134.1, fz = f ? f.c[1] : 242.4, y = calTerrainY(fx, fz);
+  const G = new THREE.Group();
+  const stone = new THREE.MeshStandardMaterial({ color: srgbCol(0xd8d2c6), roughness: 0.72 });
+  const water = new THREE.MeshStandardMaterial({ color: srgbCol(0x6f93a2), roughness: 0.18, metalness: 0.2 });
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(4.2, 0.42, 8, 40), stone);
+  rim.rotation.x = Math.PI / 2; rim.position.set(fx, y + 0.55, fz); G.add(rim);
+  const pool = new THREE.Mesh(new THREE.CircleGeometry(3.85, 36), water);
+  pool.rotation.x = -Math.PI / 2; pool.position.set(fx, y + 0.32, fz); G.add(pool);
+  const jet = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.22, 1.6, 8), water);
+  jet.position.set(fx, y + 1.15, fz); G.add(jet);
+  grpOut.add(G);
+}
+// The stair you see from Chávez looking toward MLK. The flights run east-west,
+// across that view: up onto Upper Sproul to the east, down to the west, with the
+// planted terraces on the north side and MLK to the south.
+function calDeckSteps(grpOut) {
+  const xHi = -162, zStair = 248.2;
+  const stairW = 6.4, perFlight = 11, tread = 0.5, landD = 2.4;
+  const flightRun = perFlight * tread;
+  const xLo = xHi - (flightRun * 2 + landD);
+  const hi = calTerrainY(xHi, zStair), lo = calTerrainY(xLo, zStair), drop = hi - lo;
+  if (drop < 0.6) return;
+  const G = new THREE.Group();
+  const stone = new THREE.MeshStandardMaterial({ color: srgbCol(0xddd8ce), roughness: 0.9 });
+  const railM = new THREE.MeshStandardMaterial({ color: srgbCol(0x3e444a), roughness: 0.4, metalness: 0.4 });
+  const plant = new THREE.MeshStandardMaterial({ color: srgbCol(0x3f6b34), roughness: 0.9 });
+  const shrub = new THREE.MeshStandardMaterial({ color: srgbCol(0x2f6a38), roughness: 0.88 });
+  const soil = new THREE.MeshStandardMaterial({ color: srgbCol(0x6d4c34), roughness: 0.95 });
+  const rise = drop / (perFlight * 2);
+  const rail = (x0, z0, y0, x1, z1, y1, r = 0.028) => calCyl([x0, y0, z0], [x1, y1, z1], r, railM, G, 6);
+  const flight = (x0, y0) => {
+    for (let s = 0; s < perFlight; s++) {
+      const x = x0 - (s + 0.5) * tread, y = y0 - (s + 0.5) * rise;
+      calBox(tread * 0.98, rise, stairW, stone, x, y - rise / 2, zStair, G, false);
     }
-  }
-  for (let i = 0; i < 3; i++) {
-    const yuc = new THREE.Mesh(new THREE.ConeGeometry(0.32, 1.45, 5), spike);
-    yuc.position.set(18.2 + i * 1.15, 0.72, hd + 2.4); G.add(yuc);
+    const y1 = y0 - perFlight * rise, x1 = x0 - flightRun;
+    for (const z of [zStair - stairW / 2 + 0.06, zStair + stairW / 2 - 0.06]) {
+      rail(x0, z, y0 + 0.92, x1, z, y1 + 0.92);
+      rail(x0, z, y0 + 0.48, x1, z, y1 + 0.48, 0.02);
+      for (let s = 0; s <= perFlight; s += 3) {
+        const x = x0 - s * tread, y = y0 - s * rise;
+        calBox(0.035, 0.92, 0.035, railM, x, y + 0.46, z, G, false);
+      }
+    }
+    return { y: y1, x: x1 };
+  };
+  const upper = flight(xHi, hi);
+  calBox(landD, 0.16, stairW + 0.4, stone, upper.x - landD / 2, upper.y - 0.08, zStair, G, false);
+  for (const z of [zStair - stairW / 2 + 0.06, zStair + stairW / 2 - 0.06]) rail(upper.x, z, upper.y + 0.92, upper.x - landD, z, upper.y + 0.92);
+  flight(upper.x - landD, upper.y);
+  const terraces = 4, terrW = 6.8, zT = zStair - stairW / 2 - terrW / 2 - 0.35;
+  for (let i = 0; i < terraces; i++) {
+    const t0 = i / terraces, t1 = (i + 1) / terraces;
+    const x0 = xHi + (xLo - xHi) * t0, x1 = xHi + (xLo - xHi) * t1;
+    const yHi = hi + (lo - hi) * t0, yLo = hi + (lo - hi) * t1;
+    const depth = Math.abs(x1 - x0) - 0.16, wallH = Math.max(0.55, yHi - yLo + 0.15);
+    const xc = (x0 + x1) / 2, top = yLo + wallH - 0.05;
+    calBox(depth, wallH, terrW, stone, xc, yLo + wallH / 2 - 0.05, zT, G, false);
+    calBox(depth * 0.62, 0.1, terrW - 1.1, soil, xc - 0.15, top + 0.05, zT - 0.25, G, false);
+    const bushes = [[-1.5, 0.55, 0.62], [0.2, 0.8, 0.9], [1.5, 0.42, 0.5]];
+    for (const [dz, h, rad] of bushes) {
+      const s = new THREE.Mesh(new THREE.SphereGeometry(rad, 8, 6), h > 0.7 ? shrub : plant);
+      s.scale.y = 0.72; s.position.set(xc, top + h * 0.45, zT + dz); s.castShadow = true; G.add(s);
+    }
+    const zOut = zT - terrW / 2 + 0.08;
+    rail(x0 - 0.1, zOut, top + 0.85, x1 + 0.1, zOut, top + 0.85);
+    rail(xc, zOut, top + 0.08, xc, zOut, top + 0.85, 0.02);
+    rail(x0 - 0.1, zStair - stairW / 2 - 0.12, top + 0.85, x1 + 0.1, zStair - stairW / 2 - 0.12, top + 0.85);
   }
   grpOut.add(calBake(G));
-  calSproulBrick(grpOut);
-}
-// Sproul from above: brick plaza, gray from the gate to Wheeler's door, lawn toward the hall.
-function calPlazaSheet(x0, z0, x1, z1, mat, lift) {
-  const geo = new THREE.PlaneGeometry(x1 - x0, z1 - z0, Math.max(1, Math.round((x1 - x0) / 4)), Math.max(1, Math.round((z1 - z0) / 4))).rotateX(-Math.PI / 2);
-  geo.translate((x0 + x1) / 2, 0, (z0 + z1) / 2);
-  const P = geo.attributes.position;
-  for (let i = 0; i < P.count; i++) P.setY(i, calTerrainY(P.getX(i), P.getZ(i)) + lift);
-  geo.computeVertexNormals();
-  const m = new THREE.Mesh(geo, mat);
-  m.receiveShadow = true;
-  return m;
-}
-function calSproulBrick(grpOut) {
-  const hv = calCanvas(128, 128), hg = hv.getContext('2d');
-  hg.fillStyle = '#6a3830'; hg.fillRect(0, 0, 128, 128);
-  for (let row = 0; row < 16; row++) {
-    const y = row * 8, shift = (row % 2) * 8;
-    for (let col = -1; col < 9; col++) {
-      hg.fillStyle = (row + col) % 2 ? '#8a4a3c' : '#734038';
-      hg.fillRect(col * 16 + shift + 1, y + 1, 14, 6);
-    }
-  }
-  const brickMap = calTex(hv); brickMap.repeat.set(24, 18);
-  const brick = new THREE.MeshStandardMaterial({ map: brickMap, roughness: 0.92, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 });
-  const gray = new THREE.MeshStandardMaterial({ color: srgbCol(0xb4b0a6), roughness: 0.94, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 });
-  grpOut.add(calPlazaSheet(-155, 88, -74, 296, gray, 0.13));
-  grpOut.add(calPlazaSheet(-155, 292, -74, 334, brick, 0.17));
-  const S = 512, cv = calCanvas(S, S), g = cv.getContext('2d'), c = S / 2;
-  const cols = ['#e7b5a4', '#d98978', '#f0c2b0', '#c96d5c', '#f3d0c2'];
-  g.fillStyle = '#e8c3b4'; g.fillRect(0, 0, S, S);
-  for (let i = 0; i < 16; i++) {
-    g.fillStyle = cols[i % cols.length];
-    g.beginPath(); g.moveTo(c, c);
-    g.arc(c, c, c - 2, (i / 16) * Math.PI * 2, ((i + 1) / 16) * Math.PI * 2);
-    g.closePath(); g.fill();
-  }
-  g.strokeStyle = '#f7e6dc'; g.lineWidth = 10;
-  g.beginPath(); g.arc(c, c, 70, 0, Math.PI * 2); g.stroke();
-  g.beginPath(); g.arc(c, c, 150, 0, Math.PI * 2); g.stroke();
-  const pink = new THREE.MeshStandardMaterial({ map: calTex(cv, false), roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -7, polygonOffsetUnits: -7 });
-  const disc = new THREE.Mesh(new THREE.CircleGeometry(18, 40), pink);
-  disc.rotation.x = -Math.PI / 2;
-  const fx = -132, fz = 224;
-  disc.position.set(fx, calTerrainY(fx, fz) + 0.15, fz);
-  disc.receiveShadow = true; grpOut.add(disc);
-  const stone = new THREE.MeshStandardMaterial({ color: srgbCol(0xd8d2c6), roughness: 0.7 });
-  const water = new THREE.MeshStandardMaterial({ color: srgbCol(0x6f93a2), roughness: 0.2, metalness: 0.15 });
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(4.2, 0.38, 8, 36), stone);
-  rim.rotation.x = Math.PI / 2; rim.position.set(fx, calTerrainY(fx, fz) + 0.45, fz); grpOut.add(rim);
-  const pool = new THREE.Mesh(new THREE.CircleGeometry(3.9, 32), water);
-  pool.rotation.x = -Math.PI / 2; pool.position.set(fx, calTerrainY(fx, fz) + 0.28, fz); grpOut.add(pool);
 }
 // ── classical colonnade along one facade (Doe Library) ──
 function calColonnade(col, opts, grp) {
@@ -928,6 +1175,11 @@ function calWheeler(D, grpOut) {
   G.add(calMesh(walls, stone));
   G.add(calMesh(skirt, stone));
   G.add(calMesh(corn, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.68 })));
+  if (b.hip) {
+    const hip = calBatch();
+    calHipRoof(hip, b.hip, floor + H + 1.15, 0.42, 0xb85a3c);
+    G.add(calMesh(hip, new THREE.MeshStandardMaterial({ map: calTileTex(), vertexColors: true, roughness: 0.7, flatShading: true, side: THREE.DoubleSide })));
+  }
   const archGeo = calWheelerArchGeo(1.7, 4.15);
   const face = (mx, mz, ox, oz, len, bayW) => {
     const ax = oz, az = -ox;
@@ -991,7 +1243,7 @@ function calWheeler(D, grpOut) {
   }
   grpOut.add(calBake(G));
 }
-// Social Sciences Building. White banded slab on columns, red top floor between white piers, blue roof edge.
+// Social Sciences Building. Concrete bands, a red top floor between the columns, and a slate roof edge.
 function calSocialSciences(D, grpOut) {
   const b = D.b.find(x => x.n === 'Social Sciences Building');
   if (!b) return;
@@ -1016,11 +1268,11 @@ function calSocialSciences(D, grpOut) {
   const wallM = new THREE.MeshStandardMaterial({ color: srgbCol(0xe6e1d4), roughness: 0.7 });
   const bandM = new THREE.MeshStandardMaterial({ color: srgbCol(0xfbf8f2), roughness: 0.5 });
   const winM = new THREE.MeshStandardMaterial({ color: srgbCol(0x1a2b35), roughness: 0.25, metalness: 0.06 });
-  const redM = new THREE.MeshStandardMaterial({ color: srgbCol(0xa75d64), roughness: 0.72 });
-  const whiteM = new THREE.MeshStandardMaterial({ color: srgbCol(0xf7f4ee), roughness: 0.45 });
-  const blueM = new THREE.MeshStandardMaterial({ color: srgbCol(0x1472e6), roughness: 0.38 });
+  const redM = new THREE.MeshStandardMaterial({ color: srgbCol(0xc45a3a), roughness: 0.72 });
+  const whiteM = new THREE.MeshStandardMaterial({ color: srgbCol(0xe7e2d6), roughness: 0.55 });
+  const blueM = new THREE.MeshStandardMaterial({ color: srgbCol(0x3e4652), roughness: 0.55, metalness: 0.12 });
   const recessM = new THREE.MeshStandardMaterial({ color: srgbCol(0x242b31), roughness: 0.82 });
-  const roofM = new THREE.MeshStandardMaterial({ color: srgbCol(0xddd6c8), roughness: 0.68 });
+  const roofM = new THREE.MeshStandardMaterial({ color: srgbCol(0x4a5160), roughness: 0.62, metalness: 0.08 });
   const yawAlong = Math.atan2(AX, AZ);
   const half = dep / 2;
   const upperH = H - groundH;
@@ -1138,4 +1390,849 @@ function calSocialSciences(D, grpOut) {
   calWalls(skirt, [corner(1, 1), corner(-1, 1), corner(-1, -1), corner(1, -1)], (x, z) => Math.min(floor - 0.02, calTerrainY(x, z) - 0.2), floor, new THREE.Color(1, 1, 1), false, 12, 6, floor);
   G.add(calMesh(skirt, wallM));
   grpOut.add(calBake(G));
+}
+
+// Doe's Beaux-Arts roof: a glass monitor on the ridge, and a pediment over the south colonnade.
+function calDoeLibrary(D, grp) {
+  const m = D.m && D.m.doe;
+  if (!m || !m.col) return;
+  const ring = calPairs(m.o);
+  const floor = calFootY(ring), roofY = floor + (m.h || 20.4);
+  const obb = calObb(ring);
+  const G = new THREE.Group();
+  G.position.set(obb.cx, roofY + 0.2, obb.cz);
+  G.rotation.y = -THREE.MathUtils.degToRad(obb.ang);
+  const stone = new THREE.MeshStandardMaterial({ color: srgbCol(0xe6e0d4), roughness: 0.72 });
+  const glass = new THREE.MeshStandardMaterial({ color: srgbCol(0xb7c9c4), roughness: 0.12, metalness: 0.16, transparent: true, opacity: 0.55, side: THREE.DoubleSide });
+  const len = Math.min(46, obb.w * 0.55), wid = 7.4;
+  calBox(len, 0.35, wid, stone, 0, 0.18, 0, G, false);
+  calBox(len - 1.4, 2.3, 0.14, glass, 0, 1.5, wid / 2 - 0.28, G, false);
+  calBox(len - 1.4, 2.3, 0.14, glass, 0, 1.5, -wid / 2 + 0.28, G, false);
+  calBox(0.14, 2.3, wid - 0.7, glass, len / 2 - 0.75, 1.5, 0, G, false);
+  calBox(0.14, 2.3, wid - 0.7, glass, -len / 2 + 0.75, 1.5, 0, G, false);
+  calBox(len, 0.32, wid, stone, 0, 2.8, 0, G, false);
+  grp.add(calBake(G));
+  const [a, b, n] = m.col;
+  const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const mx = (a[0] + b[0]) / 2 + n[0] * 3.2, mz = (a[1] + b[1]) / 2 + n[1] * 3.2;
+  const P = new THREE.Group();
+  P.position.set(mx, calTerrainY(mx, mz), mz);
+  P.rotation.y = Math.atan2(n[0], n[1]);
+  const py = 1.4 + 13.5 + 3.2, pz = 0.55, pw = Math.min(13, L * 0.22), rise = 2.8;
+  const ped = calBatch(), wc = new THREE.Color(1, 1, 1);
+  calTri(ped, [-pw, py, pz], [pw, py, pz], [0, py + rise, pz], wc, false);
+  calTri(ped, [pw, py, pz - 1.3], [-pw, py, pz - 1.3], [0, py + rise, pz - 0.4], wc, false);
+  calTri(ped, [-pw, py, pz], [0, py + rise, pz], [0, py + rise, pz - 0.4], wc, false);
+  calTri(ped, [-pw, py, pz], [0, py + rise, pz - 0.4], [-pw, py, pz - 1.3], wc, false);
+  calTri(ped, [pw, py, pz], [pw, py, pz - 1.3], [0, py + rise, pz - 0.4], wc, false);
+  calTri(ped, [pw, py, pz], [0, py + rise, pz - 0.4], [0, py + rise, pz], wc, false);
+  P.add(calMesh(ped, new THREE.MeshStandardMaterial({ color: srgbCol(0xf4f0e6), vertexColors: true, roughness: 0.62, side: THREE.DoubleSide })));
+  grp.add(calBake(P));
+}
+
+// Stone octagon around the Campanile, the esplanade the tower stands in.
+function calEsplanade(m, grp) {
+  if (!m || !m.rect) return;
+  const cx = m.rect[0], cz = m.rect[1], y = calTerrainY(cx, cz);
+  const stone = new THREE.MeshStandardMaterial({ color: srgbCol(0xd9d3c6), roughness: 0.92, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(17, 8), stone);
+  disc.rotation.x = -Math.PI / 2;
+  disc.position.set(cx, y + 0.045, cz);
+  disc.receiveShadow = true;
+  grp.add(disc);
+  const curbM = new THREE.MeshStandardMaterial({ color: srgbCol(0xc4beb2), roughness: 0.8 });
+  const curb = new THREE.Mesh(new THREE.RingGeometry(16.15, 17.2, 8), curbM);
+  curb.rotation.x = -Math.PI / 2;
+  curb.position.set(cx, y + 0.14, cz);
+  grp.add(curb);
+}
+
+// Hearst Greek Theatre: a semicircular cavea and a stage on the long front chord.
+function calGreekTheatre(D, grp) {
+  const b = D.b.find(x => x.n === 'Hearst Greek Theatre');
+  if (!b || !b.parts || !b.parts.length) return;
+  const ring = calPairs(b.parts[0].o);
+  const floor = calFootY(ring);
+  let face = null;
+  for (let i = 0; i < ring.length; i++) {
+    const e = calEdgeOut(ring, ring[i], ring[(i + 1) % ring.length]);
+    if (!face || e.L > face.L) face = e;
+  }
+  if (!face) return;
+  const G = new THREE.Group();
+  const seat = new THREE.MeshStandardMaterial({ color: srgbCol(0xc8c2b4), roughness: 0.88 });
+  const stone = new THREE.MeshStandardMaterial({ color: srgbCol(0xe4ded2), roughness: 0.74 });
+  const rows = 11;
+  for (let r = 0; r < rows; r++) {
+    const back = 2.2 + r * 2.15;
+    const w = Math.max(8, face.L * (1 - r * 0.045));
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.42, 1.7), seat);
+    m.rotation.y = Math.atan2(face.nx, face.nz);
+    m.position.set(face.mx - face.nx * back, floor + 0.35 + r * 0.48, face.mz - face.nz * back);
+    m.castShadow = true; m.receiveShadow = true; G.add(m);
+  }
+  const stageD = 9, stageW = face.L * 0.92;
+  const stage = new THREE.Mesh(new THREE.BoxGeometry(stageW, 1.15, stageD), stone);
+  stage.rotation.y = Math.atan2(face.nx, face.nz);
+  stage.position.set(face.mx + face.nx * (stageD * 0.45), floor + 0.58, face.mz + face.nz * (stageD * 0.45));
+  stage.castShadow = true; G.add(stage);
+  for (let k = -3; k <= 3; k++) {
+    const along = k * (stageW * 0.11);
+    const x = face.mx + face.nx * (stageD * 0.85) + face.dx * along;
+    const z = face.mz + face.nz * (stageD * 0.85) + face.dz * along;
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.46, 5.2, 12), stone);
+    col.position.set(x, floor + 1.15 + 2.6, z); col.castShadow = true; G.add(col);
+  }
+  const skene = new THREE.Mesh(new THREE.BoxGeometry(stageW * 0.7, 1.1, 0.7), stone);
+  skene.rotation.y = Math.atan2(face.nx, face.nz);
+  skene.position.set(face.mx + face.nx * (stageD * 0.85), floor + 1.15 + 5.5, face.mz + face.nz * (stageD * 0.85));
+  G.add(skene);
+  grp.add(calBake(G));
+}
+
+// California Memorial Stadium: bowl, Cal field, west colonnade, press box.
+function calMemorialStadium(outer, grp) {
+  const ring = calPairs(outer), [cx, cz] = calCentroid(ring);
+  const foot = calFootY(ring);
+  const inner = ring.map(p => [cx + (p[0] - cx) * 0.58, cz + (p[1] - cz) * 0.58]);
+  const B = calBatch(), concrete = srgbCol(0xcfc8bb), seats = srgbCol(0x243a66);
+  calWalls(B, ring, 0, 18, concrete, false, 8, 8);
+  for (let i = 0; i < ring.length; i++) {
+    const j = (i + 1) % ring.length;
+    const o1 = [ring[i][0], 18, ring[i][1]], o2 = [ring[j][0], 18, ring[j][1]];
+    const i1 = [inner[i][0], 1.1, inner[i][1]], i2 = [inner[j][0], 1.1, inner[j][1]];
+    calTri(B, o1, o2, i2, seats); calTri(B, o1, i2, i1, seats);
+  }
+  calCap(B, inner, [], 0.25, srgbCol(0x3e7a34));
+  const bowl = new THREE.Group();
+  bowl.position.y = foot;
+  bowl.add(calMesh(B, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, side: THREE.DoubleSide })));
+  const field = new THREE.Group();
+  const grass = new THREE.MeshStandardMaterial({ color: srgbCol(0x2f7a32), roughness: 0.9 });
+  const white = new THREE.MeshStandardMaterial({ color: srgbCol(0xf4f4f0), roughness: 0.7 });
+  const blue = new THREE.MeshStandardMaterial({ color: srgbCol(0x003262), roughness: 0.75 });
+  const gold = new THREE.MeshStandardMaterial({ color: srgbCol(0xfdb515), roughness: 0.7 });
+  calBox(48, 0.06, 110, grass, 0, 0.4, 0, field, false);
+  calBox(48, 0.04, 9, blue, 0, 0.46, -50.5, field, false);
+  calBox(48, 0.04, 9, gold, 0, 0.46, 50.5, field, false);
+  for (let y = -45; y <= 45; y += 9.14) calBox(48, 0.03, 0.18, white, 0, 0.5, y, field, false);
+  calBox(0.16, 0.03, 91, white, 0, 0.5, 0, field, false);
+  field.position.set(cx, 0, cz);
+  bowl.add(field);
+  const stone = new THREE.MeshStandardMaterial({ color: srgbCol(0xe6e0d2), roughness: 0.7 });
+  const dark = new THREE.MeshStandardMaterial({ color: srgbCol(0x2a3338), roughness: 0.35 });
+  let px = 0, pz = 0, pn = 0, pnx = 0, pnz = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const e = calEdgeOut(ring, ring[i], ring[(i + 1) % ring.length]);
+    if (e.nx > -0.85 || e.L < 8) continue;
+    px += e.mx; pz += e.mz; pnx += e.nx; pnz += e.nz; pn++;
+    const nCol = Math.max(2, Math.round(e.L / 4.4));
+    const yaw = Math.atan2(e.nx, e.nz);
+    for (let k = 0; k < nCol; k++) {
+      const t = (k + 0.5) / nCol;
+      const x = ring[i][0] + (ring[(i + 1) % ring.length][0] - ring[i][0]) * t + e.nx * 1.4;
+      const z = ring[i][1] + (ring[(i + 1) % ring.length][1] - ring[i][1]) * t + e.nz * 1.4;
+      const arch = new THREE.Mesh(calWheelerArchGeo(2.4, 6.2), dark);
+      arch.position.set(x, 0.4, z); arch.rotation.y = yaw; bowl.add(arch);
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.4, 8.5, 10), stone);
+      shaft.position.set(x, 5.2, z); shaft.castShadow = true; bowl.add(shaft);
+    }
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(e.L, 1.3, 1.6), stone);
+    beam.rotation.y = yaw;
+    beam.position.set(e.mx + e.nx * 1.4, 10.2, e.mz + e.nz * 1.4);
+    bowl.add(beam);
+  }
+  if (pn) {
+    const press = new THREE.Mesh(new THREE.BoxGeometry(42, 5.2, 9), new THREE.MeshStandardMaterial({ color: srgbCol(0x1c2830), roughness: 0.18, metalness: 0.35 }));
+    const lx = px / pn, lz = pz / pn, nL = Math.hypot(pnx, pnz) || 1;
+    press.position.set(lx + (pnx / nL) * 6, 16.5, lz + (pnz / nL) * 6);
+    press.rotation.y = Math.atan2(pnx / nL, pnz / nL);
+    press.castShadow = true; bowl.add(press);
+  }
+  grp.add(calBake(bowl));
+}
+
+// The entrance faces the path, on the south wall just around the corner from the east return.
+function calRsfDoorFace(ring) {
+  let a = null, b = null;
+  for (let i = 0; i < ring.length; i++) {
+    const e = calEdgeOut(ring, ring[i], ring[(i + 1) % ring.length]);
+    if (e.nz < 0.9 || e.L < 4.5 || e.L > 12 || e.mx < -400 || e.mz < 340 || e.mz > 360) continue;
+    const p = ring[i], q = ring[(i + 1) % ring.length];
+    if (!a || p[0] < a[0]) a = p;
+    if (!b || q[0] > b[0]) b = q;
+  }
+  return a && b ? calEdgeOut(ring, a, b) : calSouthFace(ring);
+}
+function calSouthFace(ring) {
+  let best = null;
+  for (let i = 0; i < ring.length; i++) {
+    const e = calEdgeOut(ring, ring[i], ring[(i + 1) % ring.length]);
+    if (e.nz < 0.85 || e.L < 10) continue;
+    if (!best || e.L > best.L) best = e;
+  }
+  return best;
+}
+function calAlong(e, along, out, y) {
+  return [e.mx + e.dx * along + e.nx * out, y, e.mz + e.dz * along + e.nz * out];
+}
+function calFaceBox(e, w, h, d, mat, along, out, y, grp) {
+  const yaw = Math.atan2(e.nx, e.nz);
+  const [x, , z] = calAlong(e, along, out, y);
+  const m = calBox(w, h, d, mat, x, y, z, grp, true);
+  m.rotation.y = yaw;
+  return m;
+}
+
+// Bancroft entrance: cream wall, dark-green window frames, the named recess, stairs, bike racks.
+function calRSF(D, grpOut) {
+  const b = D.b.find(x => x.n === 'Recreational Sports Facility');
+  if (!b) return;
+  const ring = calPairs(b.o);
+  const floor = calFootY(ring);
+  const H = Math.max(15, b.h || 16);
+  const G = new THREE.Group();
+  const white = new THREE.Color(1, 1, 1);
+  const walls = calBatch();
+  calWalls(walls, ring, floor, floor + H, white, false, 7.2, 3.6, floor);
+  G.add(calMesh(walls, calWinMat(calRsfWinTex(), { roughness: 0.78 })));
+  const roof = calBatch();
+  calCap(roof, ring, [], floor + H, srgbCol(0xd4cfc4));
+  G.add(calMesh(roof, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 })));
+  const face = calRsfDoorFace(ring);
+  if (face) {
+    const base = calTerrainY(face.mx, face.mz);
+    const stone = new THREE.MeshStandardMaterial({ color: srgbCol(0xd9d4ca), roughness: 0.84 });
+    const gray = new THREE.MeshStandardMaterial({ color: srgbCol(0x8d9298), roughness: 0.7 });
+    const glass = new THREE.MeshStandardMaterial({ color: srgbCol(0x243038), roughness: 0.18, metalness: 0.35 });
+    const metal = new THREE.MeshStandardMaterial({ color: srgbCol(0x4a5158), metalness: 0.5, roughness: 0.4 });
+    const green = new THREE.MeshStandardMaterial({ color: srgbCol(0x2c4038), roughness: 0.55 });
+    calFaceBox(face, 4.4, 3.2, 0.35, glass, 0, 0.25, base + 1.7, G);
+    const sign = calTextTex('RECREATIONAL SPORTS FACILITY', 1024, 96, '#e7e2d8', '#2a3136', 'bold 54px sans-serif');
+    calFaceBox(face, 9.2, 0.85, 0.08, new THREE.MeshStandardMaterial({ map: sign, roughness: 0.7 }), 0, 0.32, base + 4.35, G);
+    const addr = calTextTex('2301 BANCROFT WAY', 768, 64, '#e7e2d8', '#5c656c', '28px sans-serif');
+    calFaceBox(face, 5.4, 0.38, 0.06, new THREE.MeshStandardMaterial({ map: addr, roughness: 0.7 }), 0, 0.34, base + 3.75, G);
+    calFaceBox(face, 1.6, 2.4, 0.2, green, 3.5, 0.28, base + 1.5, G);
+    for (let i = 0; i < 5; i++) calFaceBox(face, 2.8, 0.16, 0.7, stone, -2.6, 0.9 + i * 0.65, base + 0.1 + i * 0.16, G);
+    calFaceBox(face, 0.35, 2.0, 3.2, gray, -4.6, 1.9, base + 1.05, G);
+    for (let i = 0; i < 4; i++) {
+      const a = 1.5 + i * 0.9;
+      calFaceBox(face, 0.07, 0.72, 0.07, metal, a, 1.15, base + 0.4, G);
+      calFaceBox(face, 0.07, 0.72, 0.07, metal, a + 0.62, 1.15, base + 0.4, G);
+      calFaceBox(face, 0.62, 0.07, 0.07, metal, a + 0.31, 1.15, base + 0.74, G);
+    }
+    const pave = calPaverTex(); pave.repeat.set(4, 2);
+    calFaceBox(face, 10, 0.05, 5, new THREE.MeshStandardMaterial({ map: pave, roughness: 0.92 }), 0, 3.0, base + 0.04, G);
+  }
+  grpOut.add(calBake(G));
+}
+function calRsfWinTex() {
+  const px = 160, cv = calCanvas(px, px), g = cv.getContext('2d');
+  g.fillStyle = '#e6e1d6'; g.fillRect(0, 0, px, px);
+  const x0 = px * 0.22, y0 = px * 0.2, w = px * 0.56, h = px * 0.55;
+  g.fillStyle = '#243830'; g.fillRect(x0 - 6, y0 - 6, w + 12, h + 12);
+  const gr = g.createLinearGradient(0, y0, 0, y0 + h);
+  gr.addColorStop(0, '#9aafb6'); gr.addColorStop(1, '#2c3a42');
+  g.fillStyle = gr; g.fillRect(x0, y0, w, h);
+  g.strokeStyle = 'rgba(255,255,255,0.45)'; g.lineWidth = 2;
+  g.beginPath(); g.moveTo(x0 + w / 2, y0); g.lineTo(x0 + w / 2, y0 + h); g.stroke();
+  const lc = calCanvas(px, px), l = lc.getContext('2d');
+  l.fillStyle = '#000'; l.fillRect(0, 0, px, px);
+  l.fillStyle = '#ffd7a4'; l.fillRect(x0 + 4, y0 + 4, w * 0.4, h * 0.45);
+  return { map: calTex(cv), lit: calTex(lc) };
+}
+
+// East wall straight ahead of the Bancroft / stadium T, not the longer wall further south.
+function calHaasDoorFace(ring) {
+  let best = null, bestD = 1e9;
+  for (let i = 0; i < ring.length; i++) {
+    const e = calEdgeOut(ring, ring[i], ring[(i + 1) % ring.length]);
+    if (e.nx < 0.85 || e.L < 12) continue;
+    const d = Math.abs(e.mz - 252);
+    if (d < bestD) { best = e; bestD = d; }
+  }
+  return best;
+}
+function calHaasName() {
+  const w = 1024, h = 160, cv = calCanvas(w, h), g = cv.getContext('2d');
+  g.fillStyle = '#f4f0e8'; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#2c3136'; g.font = 'bold 74px sans-serif'; g.textBaseline = 'middle';
+  const s = 'HAAS PAVILION', gap = 22;
+  let total = 0;
+  for (const ch of s) total += g.measureText(ch).width;
+  total += gap * (s.length - 1);
+  let x = (w - total) / 2;
+  for (const ch of s) { g.fillText(ch, x, h / 2 + 6); x += g.measureText(ch).width + gap; }
+  return calTex(cv, false);
+}
+function calHaasBanner(text) {
+  const cv = calCanvas(160, 640), g = cv.getContext('2d');
+  g.fillStyle = '#1c3f78'; g.fillRect(0, 0, 160, 640);
+  g.fillStyle = '#e0b33a';
+  g.fillRect(8, 0, 14, 640); g.fillRect(138, 0, 14, 640);
+  g.fillRect(26, 0, 5, 640); g.fillRect(129, 0, 5, 640);
+  g.save();
+  g.translate(80, 320); g.rotate(-Math.PI / 2);
+  g.fillStyle = '#f3d56a'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  let size = 48;
+  g.font = 'bold ' + size + 'px sans-serif';
+  while (g.measureText(text).width > 580 && size > 20) { size -= 2; g.font = 'bold ' + size + 'px sans-serif'; }
+  g.fillText(text, 0, 0);
+  g.restore();
+  return calTex(cv, false);
+}
+// Cream stone arena. The name, banners, and dark roof sit on the wall the T intersection looks at.
+function calHaas(D, grpOut) {
+  const b = D.b.find(x => x.n === 'Haas Pavilion');
+  if (!b) return;
+  const ring = calPairs(b.o);
+  const floor = calFootY(ring);
+  const H = Math.max(22, b.h || 18);
+  const G = new THREE.Group();
+  const stoneC = srgbCol(0xefeae2);
+  const shell = calBatch();
+  calWalls(shell, ring, floor, floor + H, stoneC, false, 16, 8, floor);
+  calCap(shell, ring, [], floor + H, srgbCol(0xddd6cc));
+  G.add(calMesh(shell, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 })));
+  const face = calHaasDoorFace(ring);
+  if (face) {
+    const base = calTerrainY(face.mx, face.mz);
+    const span = Math.min(face.L - 0.8, 14);
+    const stone = new THREE.MeshStandardMaterial({ color: srgbCol(0xf4f0e8), roughness: 0.62 });
+    const dark = new THREE.MeshStandardMaterial({ color: srgbCol(0x2a3136), roughness: 0.4, metalness: 0.25 });
+    const glass = new THREE.MeshStandardMaterial({ color: srgbCol(0x1c2830), roughness: 0.15, metalness: 0.4 });
+    const ours = new THREE.MeshStandardMaterial({ map: calHaasBanner('THIS IS OUR HAAS'), roughness: 0.55 });
+    const bear = new THREE.MeshStandardMaterial({ map: calHaasBanner('WELCOME TO BEAR TERRITORY'), roughness: 0.55 });
+    calFaceBox(face, span, 1.05, 5.4, dark, 0, 2.6, base + 17.3, G);
+    calFaceBox(face, span * 0.9, 1.15, 0.08, new THREE.MeshStandardMaterial({ map: calHaasName(), roughness: 0.7 }), 0, 2.9, base + 15.6, G);
+    for (const along of [-5.0, -1.7, 1.7, 5.0]) calFaceBox(face, 1.25, 14.2, 1.25, stone, along, 2.2, base + 7.2, G);
+    calFaceBox(face, 0.85, 7.2, 0.12, ours, 1.7, 2.95, base + 7.4, G);
+    calFaceBox(face, 0.85, 7.2, 0.12, bear, -1.7, 2.95, base + 7.4, G);
+    calFaceBox(face, span * 0.62, 1.15, 0.12, glass, 0, 0.25, base + 12.6, G);
+    for (const along of [-3.4, 0, 3.4]) calFaceBox(face, 1.45, 3.3, 0.22, glass, along, 1.5, base + 2.15, G);
+    for (let i = 0; i < 6; i++) calFaceBox(face, span * 0.86, 0.28, 1.15, stone, 0, 3.6 + i * 1.05, base + 0.2 + i * 0.24, G);
+  }
+  grpOut.add(calBake(G));
+}
+// Northwest corner: the glass turn, gold panels, and wood base you see from Bancroft.
+function calBlackwellCorner(ring) {
+  for (let i = 0; i < ring.length; i++) {
+    const prev = calEdgeOut(ring, ring[(i + ring.length - 1) % ring.length], ring[i]);
+    const next = calEdgeOut(ring, ring[i], ring[(i + 1) % ring.length]);
+    const west = e => e.nx < -0.8 && e.L > 20;
+    const north = e => e.nz < -0.8 && e.L > 20;
+    if (north(prev) && west(next)) return { p: ring[i], west: next, north: prev };
+    if (west(prev) && north(next)) return { p: ring[i], west: prev, north: next };
+  }
+  return null;
+}
+function calBlackwell(D, grpOut) {
+  const b = D.b.find(x => x.n === 'David Blackwell Hall');
+  if (!b) return;
+  const ring = calPairs(b.o);
+  const floor = calFootY(ring);
+  const H = Math.max(26, b.h || 28);
+  const G = new THREE.Group();
+  const white = new THREE.Color(1, 1, 1);
+  const woodTop = floor + 4.5;
+  const wood = calBatch();
+  calWalls(wood, ring, floor, woodTop, white, false, 4.4, 4.5, floor);
+  G.add(calMesh(wood, calWinMat(calBlackwellWood(), { roughness: 0.7 })));
+  const upper = calBatch();
+  calWalls(upper, ring, woodTop, floor + H, white, false, 4.4, 3.85, woodTop);
+  G.add(calMesh(upper, calWinMat(calBlackwellUpper(), { roughness: 0.68 })));
+  const roof = calBatch();
+  calCap(roof, ring, [], floor + H, srgbCol(0xe7e7e4));
+  G.add(calMesh(roof, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86 })));
+  const corner = calBlackwellCorner(ring);
+  if (corner) {
+    const gtex = calBlackwellGlass();
+    gtex.map.repeat.set(3, 7);
+    const glass = new THREE.MeshStandardMaterial({ map: gtex.map, roughness: 0.16, metalness: 0.4 });
+    const dark = new THREE.MeshStandardMaterial({ color: srgbCol(0x2a3036), roughness: 0.42, metalness: 0.28 });
+    const glassH = H - 4.8;
+    for (const e of [corner.west, corner.north]) {
+      const alongC = (corner.p[0] - e.mx) * e.dx + (corner.p[1] - e.mz) * e.dz;
+      const away = alongC < 0 ? 1 : -1;
+      calFaceBox(e, 10, glassH, 0.28, glass, alongC + away * 5.1, 0.22, floor + 4.5 + glassH / 2, G);
+    }
+    for (const [e, reach] of [[corner.north, 4.2], [corner.west, 3.2]]) {
+      const alongC = (corner.p[0] - e.mx) * e.dx + (corner.p[1] - e.mz) * e.dz;
+      const away = alongC < 0 ? 1 : -1;
+      calFaceBox(e, reach * 2, 0.26, 2.6, dark, alongC + away * reach, 1.45, floor + 3.55, G);
+    }
+    const n = corner.north;
+    const alongC = (corner.p[0] - n.mx) * n.dx + (corner.p[1] - n.mz) * n.dz;
+    const away = alongC < 0 ? 1 : -1;
+    calFaceBox(n, 3.4, 2.7, 0.18, glass, alongC + away * 2.4, 0.28, floor + 1.55, G);
+  }
+  grpOut.add(calBake(G));
+}
+function calBlackwellUpper() {
+  const px = 160, cv = calCanvas(px, px), g = cv.getContext('2d');
+  g.fillStyle = '#f3f3f1'; g.fillRect(0, 0, px, px);
+  g.fillStyle = '#e3e3e0'; g.fillRect(0, 0, px, 5); g.fillRect(0, px - 5, px, 5);
+  g.fillStyle = '#e6b02e'; g.fillRect(px * 0.14, px * 0.1, px * 0.18, px * 0.8);
+  const x0 = px * 0.46, y0 = px * 0.16, w = px * 0.4, h = px * 0.66;
+  g.fillStyle = '#243038'; g.fillRect(x0 - 5, y0 - 5, w + 10, h + 10);
+  const gr = g.createLinearGradient(0, y0, 0, y0 + h);
+  gr.addColorStop(0, '#a9c0cb'); gr.addColorStop(1, '#31424c');
+  g.fillStyle = gr; g.fillRect(x0, y0, w, h);
+  g.strokeStyle = 'rgba(255,255,255,0.4)'; g.lineWidth = 2;
+  g.beginPath(); g.moveTo(x0 + w / 2, y0); g.lineTo(x0 + w / 2, y0 + h); g.stroke();
+  const lc = calCanvas(px, px), l = lc.getContext('2d');
+  l.fillStyle = '#000'; l.fillRect(0, 0, px, px);
+  l.fillStyle = '#ffd7a4'; l.fillRect(x0 + 4, y0 + 4, w * 0.42, h * 0.38);
+  return { map: calTex(cv), lit: calTex(lc) };
+}
+function calBlackwellWood() {
+  const px = 160, cv = calCanvas(px, px), g = cv.getContext('2d');
+  g.fillStyle = '#b07d45'; g.fillRect(0, 0, px, px);
+  g.fillStyle = '#8d6232';
+  for (let i = 0; i < 7; i++) g.fillRect(i * px / 7, 0, 3, px);
+  const x0 = px * 0.16, y0 = px * 0.2, w = px * 0.68, h = px * 0.6;
+  g.fillStyle = '#4a301c'; g.fillRect(x0 - 5, y0 - 5, w + 10, h + 10);
+  const gr = g.createLinearGradient(0, y0, 0, y0 + h);
+  gr.addColorStop(0, '#8ea4b0'); gr.addColorStop(1, '#243038');
+  g.fillStyle = gr; g.fillRect(x0, y0, w, h);
+  const lc = calCanvas(px, px), l = lc.getContext('2d');
+  l.fillStyle = '#000'; l.fillRect(0, 0, px, px);
+  l.fillStyle = '#ffd7a4'; l.fillRect(x0 + 8, y0 + h * 0.4, w * 0.35, h * 0.35);
+  return { map: calTex(cv), lit: calTex(lc) };
+}
+function calBlackwellGlass() {
+  const px = 128, cv = calCanvas(px, px), g = cv.getContext('2d');
+  const gr = g.createLinearGradient(0, 0, 0, px);
+  gr.addColorStop(0, '#c5d5dc'); gr.addColorStop(1, '#3a5260');
+  g.fillStyle = gr; g.fillRect(0, 0, px, px);
+  g.strokeStyle = '#1b2328'; g.lineWidth = 7;
+  g.strokeRect(3, 3, px - 6, px - 6);
+  g.beginPath();
+  g.moveTo(px / 2, 0); g.lineTo(px / 2, px);
+  g.moveTo(0, px / 2); g.lineTo(px, px / 2);
+  g.stroke();
+  const lc = calCanvas(px, px), l = lc.getContext('2d');
+  l.fillStyle = '#000'; l.fillRect(0, 0, px, px);
+  l.fillStyle = '#ffd7a4'; l.fillRect(px * 0.12, px * 0.18, px * 0.28, px * 0.22);
+  return { map: calTex(cv), lit: calTex(lc) };
+}
+// South front, the one facing Hearst Mining Circle: three arches and a red tile roof.
+function calHearstFront(ring) {
+  let a = null, b = null;
+  for (let i = 0; i < ring.length; i++) {
+    const e = calEdgeOut(ring, ring[i], ring[(i + 1) % ring.length]);
+    if (e.nz < 0.9 || e.L < 8) continue;
+    const p = ring[i], q = ring[(i + 1) % ring.length];
+    if (!a || p[0] < a[0]) a = p;
+    if (!b || q[0] > b[0]) b = q;
+  }
+  return a && b ? calEdgeOut(ring, a, b) : null;
+}
+function calHearstWall() {
+  const px = 160, cv = calCanvas(px, px), g = cv.getContext('2d');
+  g.fillStyle = '#f3f0e8'; g.fillRect(0, 0, px, px);
+  g.strokeStyle = 'rgba(176,170,160,0.55)'; g.lineWidth = 1;
+  for (let y = 8; y < px; y += 18) { g.beginPath(); g.moveTo(0, y); g.lineTo(px, y); g.stroke(); }
+  const x0 = px * 0.34, y0 = px * 0.28, w = px * 0.32, h = px * 0.26;
+  g.fillStyle = '#3c4650'; g.fillRect(x0 - 4, y0 - 4, w + 8, h + 8);
+  const gr = g.createLinearGradient(0, y0, 0, y0 + h);
+  gr.addColorStop(0, '#c5d2d8'); gr.addColorStop(1, '#4e626c');
+  g.fillStyle = gr; g.fillRect(x0, y0, w, h);
+  g.strokeStyle = '#2a3136'; g.lineWidth = 2;
+  g.beginPath(); g.moveTo(x0 + w / 2, y0); g.lineTo(x0 + w / 2, y0 + h); g.moveTo(x0, y0 + h / 2); g.lineTo(x0 + w, y0 + h / 2); g.stroke();
+  const lc = calCanvas(px, px), l = lc.getContext('2d');
+  l.fillStyle = '#000'; l.fillRect(0, 0, px, px);
+  l.fillStyle = '#ffd7a4'; l.fillRect(x0 + 3, y0 + 3, w * 0.4, h * 0.45);
+  return { map: calTex(cv), lit: calTex(lc) };
+}
+function calHearstArchTex() {
+  const w = 960, h = 440, cv = calCanvas(w, h), g = cv.getContext('2d');
+  g.fillStyle = '#f4f1ea'; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#e7e2d8'; g.fillRect(0, 0, w, 22);
+  [170, 480, 790].forEach((cx, i) => {
+    const top = 48, bot = 400, rad = 92;
+    g.fillStyle = '#2e3438';
+    g.beginPath();
+    g.moveTo(cx - rad, bot); g.lineTo(cx - rad, top + rad);
+    g.arc(cx, top + rad, rad, Math.PI, 0); g.lineTo(cx + rad, bot); g.closePath(); g.fill();
+    const gr = g.createLinearGradient(0, top, 0, top + rad * 2);
+    gr.addColorStop(0, '#d5e2e8'); gr.addColorStop(1, '#3e525c');
+    g.fillStyle = gr;
+    g.beginPath(); g.arc(cx, top + rad, rad - 12, Math.PI, 0); g.closePath(); g.fill();
+    g.strokeStyle = '#2a2622'; g.lineWidth = 3;
+    for (let k = 0; k <= 5; k++) {
+      const a = Math.PI + k * Math.PI / 5;
+      g.beginPath(); g.moveTo(cx, top + rad);
+      g.lineTo(cx + Math.cos(a) * (rad - 12), top + rad + Math.sin(a) * (rad - 12)); g.stroke();
+    }
+    const doorTop = top + rad + 8;
+    if (i === 1) {
+      g.fillStyle = '#6e4030'; g.fillRect(cx - 34, doorTop, 68, bot - doorTop - 8);
+      g.strokeStyle = '#4a2c1e'; g.lineWidth = 3; g.strokeRect(cx - 34, doorTop, 68, bot - doorTop - 8);
+    } else {
+      g.fillStyle = '#6a808a'; g.fillRect(cx - 46, doorTop, 92, bot - doorTop - 16);
+      g.strokeStyle = '#243036'; g.lineWidth = 3;
+      g.beginPath(); g.moveTo(cx, doorTop); g.lineTo(cx, bot - 16); g.stroke();
+    }
+    g.fillStyle = '#f7f4ee';
+    g.fillRect(cx - rad - 22, top + rad - 6, 18, bot - (top + rad));
+    g.fillRect(cx + rad + 4, top + rad - 6, 18, bot - (top + rad));
+  });
+  return calTex(cv, false);
+}
+function calHearstMining(D, grpOut) {
+  const b = D.b.find(x => x.n === 'Hearst Memorial Mining Building');
+  if (!b) return;
+  const ring = calPairs(b.o);
+  const floor = calFootY(ring);
+  const wallH = 10.4;
+  const G = new THREE.Group();
+  const white = new THREE.Color(1, 1, 1);
+  const walls = calBatch();
+  calWalls(walls, ring, floor, floor + wallH, white, false, 7.4, 5.2, floor);
+  G.add(calMesh(walls, calWinMat(calHearstWall(), { roughness: 0.78 })));
+  const face = calHearstFront(ring);
+  const ax = face ? face.dx : 1, az = face ? face.dz : 0;
+  let minA = 1e9, maxA = -1e9, minP = 1e9, maxP = -1e9;
+  const px = face ? face.nx : 0, pz = face ? face.nz : 1;
+  for (const q of ring) {
+    const al = q[0] * ax + q[1] * az, pp = q[0] * px + q[1] * pz;
+    if (al < minA) minA = al; if (al > maxA) maxA = al;
+    if (pp < minP) minP = pp; if (pp > maxP) maxP = pp;
+  }
+  const ca = (minA + maxA) / 2, cp = (minP + maxP) / 2;
+  const roof = calBatch();
+  calHipRoof(roof, [ca * ax + cp * px, ca * az + cp * pz, maxA - minA, maxP - minP, Math.atan2(az, ax) * 180 / Math.PI], floor + wallH, 0.38, 0xffffff);
+  G.add(calMesh(roof, new THREE.MeshStandardMaterial({ map: calTileTex(), vertexColors: true, roughness: 0.74, side: THREE.DoubleSide })));
+  if (face) {
+    const base = calTerrainY(face.mx, face.mz);
+    const stone = new THREE.MeshStandardMaterial({ color: srgbCol(0xf4f0e8), roughness: 0.7 });
+    const arch = new THREE.MeshStandardMaterial({ map: calHearstArchTex(), roughness: 0.62 });
+    calFaceBox(face, 24, 8.6, 0.45, arch, 0, 1.25, base + 5.1, G);
+    for (let i = 0; i < 5; i++) calFaceBox(face, 10, 0.22, 1.2, stone, 0, 1.9 + i * 1.15, base + 0.16 + i * 0.16, G);
+  }
+  grpOut.add(calBake(G));
+}
+// The round pool in the middle of Hearst Mining Circle, with the ring sculpture rising out of it.
+function calHearstPond(grpOut) {
+  const f = (CAL_DATA.fountains || []).find(q => q.n === 'Hearst Mining Fountain');
+  const x = f ? f.c[0] : 84.9, z = f ? f.c[1] : -216.4;
+  const y = calTerrainY(x, z);
+  const G = new THREE.Group();
+  const stone = new THREE.MeshStandardMaterial({ color: srgbCol(0xe6e2d8), roughness: 0.7 });
+  const water = new THREE.MeshStandardMaterial({ color: srgbCol(0x6a7d72), roughness: 0.16, metalness: 0.28 });
+  const R = 9.4;
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(R, 0.22, 8, 64), stone);
+  rim.rotation.x = Math.PI / 2; rim.position.set(x, y + 0.28, z); G.add(rim);
+  const pool = new THREE.Mesh(new THREE.CircleGeometry(R - 0.28, 48), water);
+  pool.rotation.x = -Math.PI / 2; pool.position.set(x, y + 0.2, z); G.add(pool);
+  const steel = new THREE.MeshStandardMaterial({ color: srgbCol(0xe7ebef), metalness: 0.42, roughness: 0.28 });
+  const hoops = [
+    [2.7, 0.15, 2.15, 0.05, 0.04, 0.35, 0.02],
+    [2.45, 0.95, 1.95, -0.25, 0.08, 1.15, 0.16],
+    [2.3, -0.75, 1.9, 0.35, -0.12, 2.05, 0.22],
+    [2.05, 0.25, 1.65, 0.7, 0.55, 0.75, 0.35],
+    [2.55, -0.15, 2.25, -0.45, -0.06, 1.65, -0.1],
+    [1.8, 0.45, 1.45, -0.55, 0.7, 2.7, 0.18],
+  ];
+  for (const [r, dx, hy, dz, rx, ry, rz] of hoops) {
+    const t = new THREE.Mesh(new THREE.TorusGeometry(r, 0.055, 8, 48), steel);
+    t.position.set(x + dx, y + hy, z + dz);
+    t.rotation.set(rx, ry, rz);
+    G.add(t);
+  }
+  grpOut.add(G);
+}
+// South front of Grimes: concrete podium, warm glass above it, and the deep roof that hangs over the plaza.
+function calGrimesFront(ring) {
+  let best = null;
+  for (let i = 0; i < ring.length; i++) {
+    const e = calEdgeOut(ring, ring[i], ring[(i + 1) % ring.length]);
+    if (e.nz < 0.9 || e.L < 12) continue;
+    if (!best || e.mz > best.mz) best = e;
+  }
+  return best;
+}
+function calGrimesConcTex() {
+  const w = 128, h = 128, cv = calCanvas(w, h), g = cv.getContext('2d');
+  g.fillStyle = '#d4cfc4'; g.fillRect(0, 0, w, h);
+  g.strokeStyle = 'rgba(168,162,152,0.5)'; g.lineWidth = 2;
+  g.strokeRect(3, 3, w - 6, h - 6);
+  const lc = calCanvas(w, h), l = lc.getContext('2d');
+  l.fillStyle = '#000'; l.fillRect(0, 0, w, h);
+  return { map: calTex(cv), lit: calTex(lc) };
+}
+function calGrimesStoreTex() {
+  const w = 1400, h = 520, cv = calCanvas(w, h), g = cv.getContext('2d');
+  g.fillStyle = '#d5d0c5'; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#5a564e';
+  g.font = '500 42px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText('GRIMES ENGINEERING CENTER', w / 2, 70);
+  const pane = (x, y, ww, hh) => {
+    g.fillStyle = '#f3f0ea'; g.fillRect(x - 8, y - 8, ww + 16, hh + 16);
+    const gr = g.createLinearGradient(0, y, 0, y + hh);
+    gr.addColorStop(0, '#d4e4ee'); gr.addColorStop(1, '#3a6278');
+    g.fillStyle = gr; g.fillRect(x, y, ww, hh);
+    g.strokeStyle = 'rgba(255,255,255,0.45)'; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(x + ww * 0.5, y); g.lineTo(x + ww * 0.5, y + hh); g.stroke();
+  };
+  for (let i = 0; i < 3; i++) pane(70 + i * 160, 150, 130, 300);
+  pane(w / 2 - 160, 130, 140, 340);
+  pane(w / 2 + 20, 130, 140, 340);
+  for (let i = 0; i < 3; i++) pane(w - 200 - i * 160, 150, 130, 300);
+  return calTex(cv, false);
+}
+function calGrimesCurtainTex() {
+  const w = 1600, h = 720, cv = calCanvas(w, h), g = cv.getContext('2d');
+  const gr = g.createLinearGradient(0, 0, w * 0.3, h);
+  gr.addColorStop(0, '#e4f1f6'); gr.addColorStop(0.35, '#7eb0c8'); gr.addColorStop(1, '#2c5c76');
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#f7f5f1';
+  g.fillRect(0, 0, w, 22); g.fillRect(0, h - 18, w, 18);
+  g.fillRect(0, h * 0.45, w, 36);
+  g.fillRect(0, 0, 16, h); g.fillRect(w - 16, 0, 16, h);
+  for (let i = 1; i < 8; i++) g.fillRect(i * w / 8 - 6, 0, 12, h);
+  return calTex(cv, false);
+}
+function calGrimesPorch(face, floor, G) {
+  const white = new THREE.MeshStandardMaterial({ color: srgbCol(0xf6f4ef), roughness: 0.45 });
+  const ribM = new THREE.MeshStandardMaterial({ color: srgbCol(0xdfe6ea), roughness: 0.4 });
+  const store = new THREE.MeshStandardMaterial({ map: calGrimesStoreTex(), roughness: 0.7 });
+  const curtain = new THREE.MeshStandardMaterial({ map: calGrimesCurtainTex(), roughness: 0.18, metalness: 0.22 });
+  const hedge = new THREE.MeshStandardMaterial({ color: srgbCol(0x3c6a38), roughness: 0.9 });
+  const span = 32, glassW = 26;
+  const deckY = floor + 5.15, canopyY = floor + 12.15;
+  calFaceBox(face, glassW, 4.3, 0.18, store, 0, 0.24, floor + 2.35, G);
+  calFaceBox(face, glassW + 2, 0.32, 3.6, white, 0, 1.9, deckY, G);
+  calFaceBox(face, glassW - 2, 0.32, 0.45, hedge, 0, 3.15, deckY + 0.32, G);
+  calFaceBox(face, glassW + 1, 0.06, 0.06, white, 0, 3.45, deckY + 1.05, G);
+  calFaceBox(face, glassW, 6.3, 0.22, curtain, 0, 0.4, floor + 8.55, G);
+  const reach = 13;
+  calFaceBox(face, span, 0.32, reach, white, 0, reach / 2 - 0.2, canopyY, G);
+  calFaceBox(face, span, 0.85, 0.42, white, 0, reach - 0.35, canopyY - 0.35, G);
+  for (let a = -span / 2 + 0.6; a < span / 2; a += 0.95) {
+    calFaceBox(face, 0.1, 0.1, reach - 1.4, ribM, a, reach / 2 - 0.5, canopyY - 0.28, G);
+  }
+  for (let a = -13; a <= 13.1; a += 5.2) {
+    calFaceBox(face, 0.32, 6.7, 0.32, white, a, 2.15, deckY + 3.45, G);
+    const p = calAlong(face, a, 2.15, canopyY);
+    const q = calAlong(face, a + 2.4, 10.2, canopyY - 0.2);
+    const r = calAlong(face, a - 2.4, 10.2, canopyY - 0.2);
+    calCyl([p[0], canopyY - 0.15, p[2]], [q[0], canopyY - 0.25, q[2]], 0.035, white, G, 5);
+    calCyl([p[0], canopyY - 0.15, p[2]], [r[0], canopyY - 0.25, r[2]], 0.035, white, G, 5);
+  }
+}
+function calGrimes(D, grpOut) {
+  const b = D.b.find(x => x.n === 'Grimes Engineering Center');
+  if (!b) return;
+  const ring = calPairs(b.o);
+  const floor = calFootY(ring);
+  const H = 12.4;
+  const G = new THREE.Group();
+  const white = new THREE.Color(1, 1, 1);
+  const walls = calBatch();
+  calWalls(walls, ring, floor, floor + H, white, false, 9, 4.6, floor);
+  G.add(calMesh(walls, calWinMat(calGrimesConcTex(), { roughness: 0.86 })));
+  const roof = calBatch();
+  calCap(roof, ring, [], floor + H, srgbCol(0xf4f1ea));
+  G.add(calMesh(roof, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62 })));
+  const face = calGrimesFront(ring);
+  if (face) calGrimesPorch(face, floor, G);
+  grpOut.add(calBake(G));
+}
+// South front of C. V. Starr: stone panels, the bronze screen, a red tile roof, entrance at the east end.
+function calStarrFront(ring) {
+  let best = null;
+  for (let i = 0; i < ring.length; i++) {
+    const e = calEdgeOut(ring, ring[i], ring[(i + 1) % ring.length]);
+    if (e.nz > 0.9 && e.L > 40 && (!best || e.L > best.L)) best = e;
+  }
+  return best;
+}
+function calStarrBaseTex() {
+  const w = 256, h = 96, cv = calCanvas(w, h), g = cv.getContext('2d');
+  g.fillStyle = '#c2beb6'; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#3a342e'; g.fillRect(18, 28, 70, 22); g.fillRect(168, 28, 70, 22);
+  g.strokeStyle = 'rgba(140,136,128,0.6)'; g.lineWidth = 2;
+  g.beginPath(); g.moveTo(0, h - 8); g.lineTo(w, h - 8); g.stroke();
+  const lc = calCanvas(w, h), l = lc.getContext('2d');
+  l.fillStyle = '#000'; l.fillRect(0, 0, w, h);
+  return { map: calTex(cv), lit: calTex(lc) };
+}
+function calStarrStoneTex() {
+  const w = 256, h = 256, cv = calCanvas(w, h), g = cv.getContext('2d');
+  g.fillStyle = '#e6e3db'; g.fillRect(0, 0, w, h);
+  g.strokeStyle = 'rgba(176,172,164,0.85)'; g.lineWidth = 3;
+  g.strokeRect(2, 2, w / 2 - 4, h - 4);
+  g.strokeRect(w / 2 + 2, 2, w / 2 - 4, h - 4);
+  const lc = calCanvas(w, h), l = lc.getContext('2d');
+  l.fillStyle = '#000'; l.fillRect(0, 0, w, h);
+  return { map: calTex(cv), lit: calTex(lc) };
+}
+function calStarrScreen() {
+  const w = 256, h = 256, cv = calCanvas(w, h), g = cv.getContext('2d');
+  g.fillStyle = '#c6a15a'; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#2a1c12';
+  const n = 4, gap = 14, cell = (w - gap * (n + 1)) / n;
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const x = gap + i * (cell + gap), y = gap + j * (cell + gap);
+    g.fillRect(x, y, cell, cell);
+    g.fillStyle = '#e2c27a'; g.fillRect(x + 7, y + 7, cell - 14, cell - 14);
+    g.fillStyle = '#1c140e'; g.fillRect(x + 16, y + 16, cell - 32, cell - 32);
+    g.fillStyle = '#2a1c12';
+  }
+  const t = calTex(cv, true);
+  t.repeat.set(14, 6);
+  return t;
+}
+function calStarrDoorTex() {
+  const w = 320, h = 480, cv = calCanvas(w, h), g = cv.getContext('2d');
+  g.fillStyle = '#f4f1ea'; g.fillRect(0, 0, w, h);
+  const gr = g.createLinearGradient(0, 0, 0, h);
+  gr.addColorStop(0, '#d5e6ee'); gr.addColorStop(1, '#3d657c');
+  g.fillStyle = gr; g.fillRect(16, 16, w - 32, h - 32);
+  g.fillStyle = '#f7f4ee';
+  g.fillRect(0, h * 0.48, w, 14);
+  g.fillRect(w * 0.48, 16, 12, h - 32);
+  g.fillStyle = '#8a6238'; g.fillRect(w * 0.15, h * 0.62, w * 0.28, h * 0.28);
+  return calTex(cv, false);
+}
+function calEastAsian(D, grpOut) {
+  const b = D.b.find(x => x.n === 'C V Starr East Asian Library');
+  if (!b) return;
+  const ring = calPairs(b.o);
+  const floor = calFootY(ring);
+  const baseH = 4.4, upper = 8.2, top = floor + baseH + upper;
+  const G = new THREE.Group();
+  const white = new THREE.Color(1, 1, 1);
+  const base = calBatch();
+  calWalls(base, ring, floor, floor + baseH, white, false, 8, baseH, floor);
+  G.add(calMesh(base, calWinMat(calStarrBaseTex(), { roughness: 0.86 })));
+  const stone = calBatch();
+  calWalls(stone, ring, floor + baseH, top, white, false, 6.4, upper, floor + baseH);
+  G.add(calMesh(stone, calWinMat(calStarrStoneTex(), { roughness: 0.78 })));
+  const obb = calObb(ring);
+  const roof = calBatch();
+  calHipRoof(roof, [obb.cx, obb.cz, obb.w, obb.d, obb.ang], top, 0.26, 0xffffff);
+  G.add(calMesh(roof, new THREE.MeshStandardMaterial({ map: calTileTex(), vertexColors: true, roughness: 0.72, side: THREE.DoubleSide })));
+  const face = calStarrFront(ring);
+  if (face) {
+    const screen = new THREE.MeshStandardMaterial({ map: calStarrScreen(), roughness: 0.42, metalness: 0.55 });
+    const door = new THREE.MeshStandardMaterial({ map: calStarrDoorTex(), roughness: 0.2, metalness: 0.2 });
+    const conc = new THREE.MeshStandardMaterial({ color: srgbCol(0xc8c4bc), roughness: 0.84 });
+    const yScr = floor + baseH + upper * 0.5;
+    calFaceBox(face, 34, upper - 0.6, 0.28, screen, -6, 0.35, yScr, G);
+    calFaceBox(face, 0.7, 6.4, 0.22, door, 14.5, 0.32, yScr, G);
+    const doorA = face.L / 2 - 6;
+    calFaceBox(face, 7.2, 7.2, 0.4, door, doorA, 0.7, floor + 3.8, G);
+    for (let i = 0; i < 7; i++) calFaceBox(face, 9.4, 0.2, 1.6, conc, doorA, 2.2 + i * 1.35, floor + 0.18 + i * 0.16, G);
+  }
+  grpOut.add(calBake(G));
+}
+// East front, the plaza side: concrete, the name, bronze glass, and the brick volume above.
+function calZellFront(ring) {
+  let a = null, b = null;
+  for (let i = 0; i < ring.length; i++) {
+    const e = calEdgeOut(ring, ring[i], ring[(i + 1) % ring.length]);
+    if (e.nx < 0.85 || e.L < 6) continue;
+    const p = ring[i], q = ring[(i + 1) % ring.length];
+    if (!a || p[1] < a[1]) a = p;
+    if (!b || q[1] > b[1]) b = q;
+  }
+  return a && b ? calEdgeOut(ring, a, b) : null;
+}
+function calZellConcTex() {
+  const w = 128, h = 128, cv = calCanvas(w, h), g = cv.getContext('2d');
+  g.fillStyle = '#c9c4b8'; g.fillRect(0, 0, w, h);
+  g.strokeStyle = 'rgba(150,146,138,0.45)'; g.lineWidth = 2;
+  g.strokeRect(3, 3, w - 6, h - 6);
+  const lc = calCanvas(w, h), l = lc.getContext('2d');
+  l.fillStyle = '#000'; l.fillRect(0, 0, w, h);
+  return { map: calTex(cv), lit: calTex(lc) };
+}
+function calZellBrickTex() {
+  const w = 128, h = 64, cv = calCanvas(w, h), g = cv.getContext('2d');
+  g.fillStyle = '#c4b2a4'; g.fillRect(0, 0, w, h);
+  const cols = ['#8d4032', '#7a382c', '#a05240', '#6e3228'];
+  for (let row = 0, y = 1; y < h; y += 8, row++) {
+    const off = (row % 2) ? 16 : 0;
+    for (let x = -16 + off; x < w; x += 32) {
+      g.fillStyle = cols[(row + x) & 3];
+      g.fillRect(x, y, 30, 6);
+    }
+  }
+  const lc = calCanvas(w, h), l = lc.getContext('2d');
+  l.fillStyle = '#000'; l.fillRect(0, 0, w, h);
+  return { map: calTex(cv), lit: calTex(lc) };
+}
+function calZellGlassTex() {
+  const w = 640, h = 280, cv = calCanvas(w, h), g = cv.getContext('2d');
+  g.fillStyle = '#cfc8bc'; g.fillRect(0, 0, w, h);
+  const gr = g.createLinearGradient(0, 0, 0, h);
+  gr.addColorStop(0, '#f0d7a4'); gr.addColorStop(1, '#a86838');
+  g.fillStyle = gr;
+  const n = 7;
+  for (let i = 0; i < n; i++) g.fillRect(18 + i * (w / n), 16, w / n - 28, h - 32);
+  return calTex(cv, false);
+}
+function calZellName() {
+  const w = 1024, h = 120, cv = calCanvas(w, h), g = cv.getContext('2d');
+  g.fillStyle = '#c9c4b8'; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#3a3834';
+  g.font = '500 64px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText('ZELLERBACH HALL', w / 2, h / 2);
+  return calTex(cv, false);
+}
+function calZellerbach(D, grpOut) {
+  const b = D.b.find(x => x.n === 'Zellerbach Hall');
+  if (!b) return;
+  const ring = calPairs(b.o);
+  const floor = calFootY(ring);
+  const concH = 9.4, brickH = 6.8, top = floor + concH + brickH;
+  const G = new THREE.Group();
+  const white = new THREE.Color(1, 1, 1);
+  const conc = calBatch();
+  calWalls(conc, ring, floor, floor + concH, white, false, 8, concH, floor);
+  G.add(calMesh(conc, calWinMat(calZellConcTex(), { roughness: 0.82 })));
+  const brick = calBatch();
+  calWalls(brick, ring, floor + concH, top, white, false, 4.2, 1.6, floor + concH);
+  G.add(calMesh(brick, calWinMat(calZellBrickTex(), { roughness: 0.78 })));
+  const roof = calBatch();
+  calCap(roof, ring, [], top, srgbCol(0x7a382e));
+  G.add(calMesh(roof, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 })));
+  const face = calZellFront(ring);
+  if (face) {
+    const glass = new THREE.MeshStandardMaterial({ map: calZellGlassTex(), roughness: 0.22, metalness: 0.18 });
+    const dark = new THREE.MeshStandardMaterial({ color: srgbCol(0x2a2e32), roughness: 0.7 });
+    const name = new THREE.MeshStandardMaterial({ map: calZellName(), roughness: 0.7 });
+    const stone = new THREE.MeshStandardMaterial({ color: srgbCol(0xd5d0c6), roughness: 0.7 });
+    const gold = new THREE.MeshStandardMaterial({ color: srgbCol(0xc6a25a), metalness: 0.45, roughness: 0.4 });
+    const brickFace = new THREE.MeshStandardMaterial({ color: srgbCol(0x8a3d30), roughness: 0.78 });
+    const span = Math.min(face.L - 4, 36);
+    calFaceBox(face, span, 3.6, 0.35, dark, 0, 0.15, floor + 2.0, G);
+    calFaceBox(face, span, 4.2, 0.28, glass, 0, 0.32, floor + 6.2, G);
+    calFaceBox(face, 16, 0.62, 0.08, name, 0, 0.42, floor + 8.7, G);
+    calFaceBox(face, span + 1.5, 6.2, 0.55, brickFace, 0, 0.4, floor + 12.4, G);
+    const flags = [0xb33a3a, 0x3d7a45, 0xd4b15a, 0x3a6ea5, 0xc45a32];
+    flags.forEach((hex, i) => {
+      const along = (i - 2) * 4.2;
+      const p = calAlong(face, along, 0.5, top);
+      calCyl([p[0], top, p[2]], [p[0], top + 4.2, p[2]], 0.06, stone, G, 5);
+      calFaceBox(face, 0.08, 0.7, 1.3, new THREE.MeshStandardMaterial({ color: srgbCol(hex), roughness: 0.6 }), along, 1.15, top + 3.6, G);
+    });
+    const bearA = -face.L / 2 + 8;
+    calFaceBox(face, 1.5, 2.3, 1.5, stone, bearA, 9, floor + 1.2, G);
+    calFaceBox(face, 1.15, 0.7, 0.7, gold, bearA, 9, floor + 2.7, G);
+    calFaceBox(face, 0.55, 0.4, 0.45, gold, bearA, 9.35, floor + 3.15, G);
+  }
+  grpOut.add(calBake(G));
+}
+function calHaasStripe() {
+  const cv = calCanvas(64, 256), g = cv.getContext('2d');
+  g.fillStyle = '#f4f0e8'; g.fillRect(0, 0, 64, 256);
+  g.fillStyle = '#1c3f78';
+  g.fillRect(6, 0, 8, 256); g.fillRect(50, 0, 8, 256);
+  g.fillStyle = '#e0b33a';
+  g.fillRect(16, 0, 5, 256); g.fillRect(43, 0, 5, 256);
+  return calTex(cv, false);
 }
