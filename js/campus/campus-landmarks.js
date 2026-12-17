@@ -759,16 +759,38 @@ function calDwinelle(D, grpOut) {
   const tile = new THREE.MeshStandardMaterial({ map: calTileTex(), vertexColors: true, roughness: 0.72, flatShading: true, side: THREE.DoubleSide });
   G.add(calMesh(cap, tile));
   const hip = calBatch();
-  const ang = Math.atan2(face.dz, face.dx) * 180 / Math.PI;
-  const hipAt = (a0, a1, o0, o1, pitch) => {
-    const ac = (a0 + a1) / 2, oc = (o0 + o1) / 2;
-    const cx = face.mx + face.dx * ac + face.nx * oc;
-    const cz = face.mz + face.dz * ac + face.nz * oc;
-    calHipRoof(hip, [cx, cz, Math.abs(a1 - a0), Math.abs(o1 - o0), ang], yEave, pitch, 0xffffff);
+  const roofWhite = new THREE.Color(1, 1, 1);
+  const inRing = (poly, x, z) => {
+    let w = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const xi = poly[i][0], zi = poly[i][1], xj = poly[j][0], zj = poly[j][1];
+      if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / ((zj - zi) || 1e-9) + xi) w = !w;
+    }
+    return w;
   };
-  hipAt(-face.L / 2, face.L / 2, -16.4, 0, 0.82);
-  hipAt(-30, 12, -102, -30, 0.12);
-  hipAt(-56, -30, -114, -58, 0.2);
+  const onRoof = (x, z) => inRing(ring, x, z) && holes.every(h => !inRing(h, x, z));
+  // Clay slope above the long eaves. Both ends of the ridge have to stay on the roof,
+  // so a jog at a notch cannot kick a fin up into the court.
+  const shed = (poly, sign) => {
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i], b = poly[(i + 1) % poly.length];
+      const e = calEdgeOut(poly, a, b);
+      if (e.L < 3) continue;
+      const samples = [0.12, 0.5, 0.88].map(t => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+      let depth = 4.2;
+      for (; depth >= 2.2; depth -= 0.4) {
+        if (samples.every(p => onRoof(p[0] + e.nx * sign * depth, p[1] + e.nz * sign * depth))) break;
+      }
+      if (depth < 2.2) continue;
+      const rise = Math.max(2.6, depth * 0.72), oh = 1.2;
+      const ev = (p) => [p[0] - e.nx * sign * oh, yEave + 0.05, p[1] - e.nz * sign * oh];
+      const rg = (p) => [p[0] + e.nx * sign * depth, yEave + rise, p[1] + e.nz * sign * depth];
+      calTri(hip, ev(a), ev(b), rg(b), roofWhite);
+      calTri(hip, ev(a), rg(b), rg(a), roofWhite);
+    }
+  };
+  shed(ring, -1);
+  holes.forEach(h => shed(h, 1));
   G.add(calMesh(hip, tile));
   const F = new THREE.Group();
   F.position.set(face.mx, grade, face.mz);
@@ -833,9 +855,47 @@ function calDwinelle(D, grpOut) {
     ban.castShadow = false;
     G.add(ban);
   }
+  const east = calDwinelleEast(ring);
+  if (east) {
+    const stoneE = new THREE.MeshStandardMaterial({ color: srgbCol(0xe4dfd4), roughness: 0.84 });
+    const doorE = new THREE.MeshStandardMaterial({ color: srgbCol(0x8eafc0), roughness: 0.18, metalness: 0.2 });
+    const rail = new THREE.MeshStandardMaterial({ color: srgbCol(0xd9d4ca), roughness: 0.5 });
+    const plaza = calTerrainY(east.mx + east.nx * 16, east.mz + east.nz * 16);
+    const nStep = 10, rise = 0.16, tread = 1.45, stairW = 26;
+    for (let i = 0; i < nStep; i++) {
+      const out = 2.2 + (nStep - 1 - i) * tread;
+      calFaceBox(east, stairW - i * 0.15, rise, tread * 0.98, stoneE, 0, out, plaza + rise * (i + 0.5), G);
+    }
+    const landY = plaza + nStep * rise;
+    for (const a of [-4.2, 0, 4.2]) calFaceBox(east, 2.8, 2.8, 0.18, doorE, a, 0.3, landY + 1.5, G);
+    calFaceBox(east, 18, 0.12, 0.7, rail, 0, 0.85, landY + 4.2, G);
+    for (let a = -8; a <= 8.1; a += 2) calFaceBox(east, 0.1, 0.9, 0.1, rail, a, 1.05, landY + 3.8, G);
+    const pole = new THREE.MeshStandardMaterial({ color: srgbCol(0x1a1a1a), metalness: 0.4, roughness: 0.35 });
+    const globeE = new THREE.MeshStandardMaterial({ color: 0xfff1c4, emissive: 0xffe2a0, emissiveIntensity: 0.4, roughness: 0.3 });
+    for (const a of [-11, 11]) {
+      const p = calAlong(east, a, 13, plaza);
+      calCyl([p[0], plaza, p[2]], [p[0], plaza + 4.6, p[2]], 0.07, pole, G, 6);
+      const gl = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 8), globeE);
+      gl.position.set(p[0], plaza + 4.75, p[2]);
+      G.add(gl);
+    }
+  }
   const baked = calBake(G);
   baked.name = 'dwinelle';
   grpOut.add(baked);
+}
+function calDwinelleEast(ring) {
+  // The plaza wall is the straight run near x=-208. The wing at x=-187 sticks out
+  // south of it; a chord to that wing floats the doors in the notch.
+  let a = null, b = null;
+  for (let i = 0; i < ring.length; i++) {
+    const e = calEdgeOut(ring, ring[i], ring[(i + 1) % ring.length]);
+    if (e.nx < 0.9 || e.L < 3 || e.mz < 100 || e.mz > 155 || e.mx > -198) continue;
+    const p = ring[i], q = ring[(i + 1) % ring.length];
+    if (!a || p[1] > a[1]) a = p;
+    if (!b || q[1] < b[1]) b = q;
+  }
+  return a && b ? calEdgeOut(ring, a, b) : null;
 }
 // Oriented box of a ring. ang is the calHipRoof yaw whose local x follows the longest edge.
 function calObb(ring) {
